@@ -1,0 +1,182 @@
+/* Reglas de cálculo del libro "Programación de granel", sin interfaz.
+   Se usa en la página (global Logic) y en pruebas con Node. */
+(function (root) {
+  "use strict";
+
+  var DIAS = ["DOMINGO", "LUNES", "MARTES", "MIÉRCOLES", "JUEVES", "VIERNES", "SÁBADO"];
+
+  function up(s) { return String(s == null ? "" : s).toUpperCase(); }
+  function normPuerto(s) { return up(s).replace(/ /g, ""); }
+  function buildEquiv(list) {
+    var m = new Map();
+    (list || []).forEach(function (e) {
+      if (e && e.n) m.set(String(e.n).trim().toLowerCase(), String(e.t == null ? "" : e.t).trim());
+    });
+    return m;
+  }
+  function normTransp(map, s) {
+    s = String(s == null ? "" : s).trim();
+    var t = map.get(s.toLowerCase());
+    return up(t !== undefined ? t : s).trim();
+  }
+  /* "2026-12-01T08:30" o "2026-12-01" a milisegundos UTC; otro texto = 0 como en Excel */
+  function toMs(s) {
+    if (!s) return 0;
+    var m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(String(s));
+    if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0));
+    var n = parseFloat(s);
+    return isNaN(n) ? 0 : n;
+  }
+  function dateFromIso(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || ""));
+    return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null;
+  }
+  function isoFromDate(d) {
+    return d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0") + "-" + String(d.getUTCDate()).padStart(2, "0");
+  }
+  function addDays(iso, n) {
+    var d = dateFromIso(iso); d.setUTCDate(d.getUTCDate() + n); return isoFromDate(d);
+  }
+  function mondayOf(iso) {
+    var d = dateFromIso(iso), wd = d.getUTCDay(); /* 0 = domingo */
+    d.setUTCDate(d.getUTCDate() - ((wd + 6) % 7));
+    return isoFromDate(d);
+  }
+  function dayName(iso) { return DIAS[dateFromIso(iso).getUTCDay()]; }
+  function ddmmyyyy(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
+    return m ? m[3] + "/" + m[2] + "/" + m[1] : "";
+  }
+  function ddmm(iso) { var s = ddmmyyyy(iso); return s ? s.slice(0, 5) : ""; }
+  function isoWeek(iso) {
+    var d = dateFromIso(iso), day = (d.getUTCDay() + 6) % 7; /* lunes = 0 */
+    d.setUTCDate(d.getUTCDate() - day + 3);
+    var first = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
+    return 1 + Math.round(((d - first) / 86400000 - 3 + ((first.getUTCDay() + 6) % 7)) / 7);
+  }
+  function daysInMonth(y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate(); }
+
+  /* Asigna a cada descargue su orden (puerto + motonave + BL + transportadora),
+     por fecha de salida y respetando los vehículos de cada orden.
+     Devuelve Map(id descargue -> número de orden | "SIN ORDEN" | "EXCEDE ORDEN" | "") */
+  function computeRip(desc, ordenes, equivList) {
+    var eq = buildEquiv(equivList), out = new Map();
+    var ordKeys = new Map();
+    ordenes.forEach(function (o) {
+      if (o.orden == null || o.orden === "") return;
+      var k = [normPuerto(o.puerto), up(o.motonave).trim(), up(o.bl).trim(), up(o.transportadora).trim()].join("|");
+      if (!ordKeys.has(k)) ordKeys.set(k, []);
+      ordKeys.get(k).push(o);
+    });
+    var groups = new Map();
+    desc.forEach(function (d) {
+      if (!d.placa) { out.set(d.id, ""); return; }
+      var mot = String(d.motonave == null ? "" : d.motonave);
+      var i = mot.indexOf(":"); if (i > -1) mot = mot.slice(0, i);
+      var k = [normPuerto(d.puerto), up(mot).trim(), up(d.bl).trim(), normTransp(eq, d.transportadora)].join("|");
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(d);
+    });
+    groups.forEach(function (rows, k) {
+      var ords = ordKeys.get(k);
+      if (!ords) { rows.forEach(function (d) { out.set(d.id, "SIN ORDEN"); }); return; }
+      rows.slice().sort(function (a, b) { return (toMs(a.salida) - toMs(b.salida)) || (a.ord - b.ord); })
+        .forEach(function (d, i) {
+          var n = i + 1, cum = 0, res = "EXCEDE ORDEN";
+          for (var j = 0; j < ords.length; j++) {
+            cum += Number(ords[j].vehiculos) || 0;
+            if (cum >= n) { res = ords[j].orden; break; }
+          }
+          out.set(d.id, res);
+        });
+    });
+    return out;
+  }
+
+  /* Programado vs descargado por orden */
+  function estadoOrdenes(ordenes, desc, rip) {
+    var cnt = new Map(), kil = new Map();
+    desc.forEach(function (d) {
+      var r = rip.get(d.id);
+      if (typeof r === "number") {
+        cnt.set(r, (cnt.get(r) || 0) + 1);
+        kil.set(r, (kil.get(r) || 0) + (Number(d.peso) || 0));
+      }
+    });
+    var rows = [];
+    ordenes.forEach(function (o) {
+      if (typeof o.orden !== "number") return;
+      var ped = Number(o.vehiculos) || 0, lleg = cnt.get(o.orden) || 0;
+      var estado = /ANUL/i.test(o.obs || "") ? "ANULADA"
+        : (ped > 0 && lleg > ped) ? "EXCEDIDA"
+        : (ped > 0 && lleg >= ped) ? "COMPLETA"
+        : lleg > 0 ? "EN PROCESO" : "PENDIENTE";
+      rows.push({ id: o.id, orden: o.orden, producto: o.producto, motonave: o.motonave, transportadora: o.transportadora,
+        pedidos: ped, llegaron: lleg, kilos: kil.get(o.orden) || 0, faltan: Math.max(0, ped - lleg), estado: estado });
+    });
+    var sumP = rows.reduce(function (a, r) { return a + r.pedidos; }, 0);
+    var sumL = rows.reduce(function (a, r) { return a + r.llegaron; }, 0);
+    function c(e) { return rows.filter(function (r) { return r.estado === e; }).length; }
+    return {
+      rows: rows,
+      total: rows.length, completas: c("COMPLETA"), excedidas: c("EXCEDIDA"), enProceso: c("EN PROCESO"), pendientes: c("PENDIENTE"), anuladas: c("ANULADA"),
+      avance: sumP === 0 ? 0 : sumL / sumP
+    };
+  }
+
+  /* Semanas de un mes: del día 1 al primer domingo, luego lunes a domingo, la última se corta en fin de mes */
+  function monthWeeks(y, m) {
+    var last = daysInMonth(y, m), weeks = [], d = 1;
+    while (d <= last) {
+      var start = y + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0");
+      var wd = dateFromIso(start).getUTCDay(), toSun = wd === 0 ? 0 : 7 - wd;
+      var e = Math.min(last, d + toSun);
+      var end = y + "-" + String(m).padStart(2, "0") + "-" + String(e).padStart(2, "0");
+      weeks.push({ start: start, end: end, num: isoWeek(start), label: "SEM " + isoWeek(start), range: ddmm(start) + " - " + ddmm(end) });
+      d = e + 1;
+    }
+    return weeks;
+  }
+
+  /* Matriz vehículos por semana, agrupada por transportadora o producto */
+  function resumenMatriz(cargues, weeks, names, field, filt) {
+    filt = filt || {};
+    var idx = new Map(); names.forEach(function (n, i) { idx.set(String(n).toUpperCase(), i); });
+    var rows = names.map(function (n) { return { name: n, weeks: weeks.map(function () { return 0; }), veh: 0, kilos: 0 }; });
+    var other = { name: "SIN NOMBRE / OTRO", weeks: weeks.map(function () { return 0; }), veh: 0, kilos: 0 };
+    cargues.forEach(function (c) {
+      if (filt.puerto && up(c.puerto) !== up(filt.puerto)) return;
+      if (filt.producto && up(c.producto) !== up(filt.producto)) return;
+      if (filt.transportadora && up(c.transportadora) !== up(filt.transportadora)) return;
+      var w = -1;
+      for (var i = 0; i < weeks.length; i++) if (c.fecha >= weeks[i].start && c.fecha <= weeks[i].end) { w = i; break; }
+      if (w < 0) return;
+      var key = up(c[field]).trim(), r = idx.has(key) ? rows[idx.get(key)] : other;
+      var v = Number(c.veh) || 0;
+      r.weeks[w] += v; r.veh += v; r.kilos += Number(c.kilos) || 0;
+    });
+    var all = rows.concat([other]);
+    var tot = { name: "TOTAL", weeks: weeks.map(function (_, i) { return all.reduce(function (a, r) { return a + r.weeks[i]; }, 0); }),
+      veh: all.reduce(function (a, r) { return a + r.veh; }, 0), kilos: all.reduce(function (a, r) { return a + r.kilos; }, 0) };
+    all.forEach(function (r) { r.pct = tot.veh ? r.veh / tot.veh : 0; });
+    tot.pct = tot.veh ? 1 : 0;
+    return { rows: all, total: tot };
+  }
+
+  /* "490.000" -> 490000, "1,5" -> 1.5; vacío -> null; texto no numérico -> el mismo texto */
+  function parseNum(t) {
+    t = String(t == null ? "" : t).trim();
+    if (t === "") return null;
+    if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) return Number(t.replace(/\./g, "").replace(",", "."));
+    if (/^-?\d+(,\d+)?$/.test(t)) return Number(t.replace(",", "."));
+    if (/^-?\d+(\.\d+)?$/.test(t)) return Number(t);
+    return t;
+  }
+
+  var Logic = {
+    DIAS: DIAS, computeRip: computeRip, estadoOrdenes: estadoOrdenes, monthWeeks: monthWeeks, resumenMatriz: resumenMatriz,
+    parseNum: parseNum, dayName: dayName, ddmmyyyy: ddmmyyyy, ddmm: ddmm, addDays: addDays, mondayOf: mondayOf, isoWeek: isoWeek,
+    isoFromDate: isoFromDate, dateFromIso: dateFromIso, daysInMonth: daysInMonth, toMs: toMs
+  };
+  if (typeof module !== "undefined" && module.exports) module.exports = Logic; else root.Logic = Logic;
+})(typeof self !== "undefined" ? self : this);

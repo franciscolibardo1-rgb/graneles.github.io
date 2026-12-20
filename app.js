@@ -1,0 +1,871 @@
+/* Panel de programación de granel. Datos compartidos en vivo con la capacidad db del artefacto. */
+(function () {
+  "use strict";
+  var Lg = window.Logic;
+  var $ = function (id) { return document.getElementById(id); };
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function fmtN(n, max) {
+    if (typeof n === "number") return n.toLocaleString("es-CO", { maximumFractionDigits: max == null ? 2 : max });
+    return n == null ? "" : String(n);
+  }
+  function todayIso() {
+    var t = new Date();
+    return t.getFullYear() + "-" + String(t.getMonth() + 1).padStart(2, "0") + "-" + String(t.getDate()).padStart(2, "0");
+  }
+  var MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+
+  var NAV = [
+    ["inicio", "Inicio", "Resumen y alertas"],
+    ["cargues", "Cargues", "Llene los cuadros de cada día de la semana"],
+    ["consulta", "Consulta", "Busque cargues por fecha, transportadora u orden"],
+    ["ordenes", "Órdenes", "Registre cada orden con su motonave y kilos"],
+    ["descargues", "Descargues", "Carros recibidos con su número de orden"],
+    ["estado", "Estado de orden", "Programado vs. descargado de cada orden"],
+    ["resumen", "Resumen del mes", "Vehículos por semana y transportadora"],
+    ["listas", "Listas", "Transportadoras, productos, puertos y peso"]
+  ];
+
+  var S = {
+    db: null, ver: 0, ro: false, view: "inicio",
+    ordenes: [], cargues: [], descargues: [], listas: null,
+    loaded: { ordenes: false, cargues: false, descargues: false, listas: false },
+    pend: {},
+    week: Lg.mondayOf(todayIso()),
+    fq: null, dq: { q: "", puerto: "", estado: "", recientes: true }, oq: "", eq: "TODOS",
+    rs: { y: new Date().getFullYear(), m: new Date().getMonth() + 1, puerto: "", producto: "", transportadora: "" }
+  };
+  (function initFq() {
+    var t = todayIso(), y = +t.slice(0, 4), m = +t.slice(5, 7);
+    S.fq = { desde: y + "-" + String(m).padStart(2, "0") + "-01", hasta: y + "-" + String(m).padStart(2, "0") + "-" + String(Lg.daysInMonth(y, m)).padStart(2, "0"), transp: "", prod: "", orden: "", puerto: "" };
+  })();
+
+  function LST() {
+    return S.listas || { kilosPorVehiculo: 35000, transportadoras: [], productos: [], puertos: [], equivalencias: [] };
+  }
+  function kpv() { return Number(LST().kilosPorVehiculo) || 35000; }
+
+  /* ---------- cálculos con memoria ---------- */
+  var dv = { ver: -1 };
+  function derived() {
+    if (dv.ver === S.ver) return dv;
+    var rip = Lg.computeRip(S.descargues, S.ordenes, LST().equivalencias);
+    var est = Lg.estadoOrdenes(S.ordenes, S.descargues, rip);
+    var ordSet = new Set(), ordMap = new Map();
+    S.ordenes.forEach(function (o) {
+      if (typeof o.orden === "number") { ordSet.add(o.orden); if (!ordMap.has(o.orden)) ordMap.set(o.orden, o); }
+    });
+    dv = { ver: S.ver, rip: rip, est: est, ordSet: ordSet, ordMap: ordMap };
+    return dv;
+  }
+  function ordenNoRegistrada(c) {
+    if (c.orden == null || c.orden === "") return false;
+    return !(typeof c.orden === "number" && derived().ordSet.has(c.orden));
+  }
+
+  /* ---------- avisos ---------- */
+  var tt;
+  function toast(msg, label, fn) {
+    var t = $("toast"); t.textContent = "";
+    t.appendChild(el("span", null, msg));
+    if (label) {
+      var b = el("button", null, label); b.type = "button";
+      b.addEventListener("click", function () { t.hidden = true; fn(); });
+      t.appendChild(b);
+    }
+    t.hidden = false; clearTimeout(tt);
+    tt = setTimeout(function () { t.hidden = true; }, 7000);
+  }
+  function banner(text, kind) {
+    var b = $("banner"); b.textContent = "";
+    if (text) { var d = el("div", "banner " + (kind || ""), text); d.setAttribute("role", "status"); b.appendChild(d); }
+  }
+  function setSync(state, text) {
+    $("sync").setAttribute("data-s", state); $("sync-txt").textContent = text;
+  }
+  function refreshSync() {
+    if (!S.db) return;
+    var saving = Object.keys(S.pend).some(function (k) { return S.pend[k]; });
+    if (S.ro) setSync("off", "Solo lectura");
+    else if (saving) setSync("saving", "Guardando");
+    else setSync("live", "En vivo");
+  }
+
+  /* ---------- escritura ---------- */
+  var queues = new Map();
+  function enqueue(key, fn) {
+    var p = (queues.get(key) || Promise.resolve()).catch(function () {}).then(fn);
+    queues.set(key, p); return p;
+  }
+  function onWriteError(e) {
+    var code = e && e.code;
+    if (code === "invalid_argument" || code === "not_granted" || code === "revoked" || code === "42501") {
+      S.ro = true;
+      banner("Estás en modo lectura. Para editar, pide que autoricen tu correo.", "warn");
+    } else {
+      toast("No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.");
+    }
+    refreshSync(); renderCurrent(true);
+  }
+  function patch(coll, id, data) {
+    if (S.ro || !S.db) return Promise.resolve();
+    return enqueue(coll + "/" + id, function () { return S.db.doc(coll + "/" + id).update(data); }).catch(onWriteError);
+  }
+  function nextOrd(arr) { return arr.reduce(function (m, r) { return Math.max(m, r.ord || 0); }, 0) + 1; }
+  function create(coll, data) {
+    if (S.ro || !S.db) return Promise.resolve();
+    var arr = S[coll], ref = S.db.collection(coll).doc();
+    var body = Object.assign({ ord: nextOrd(arr) }, data);
+    return enqueue(coll + "/" + ref.id, function () { return ref.set(body); }).catch(onWriteError);
+  }
+  function removeRow(coll, id, data) {
+    if (S.ro || !S.db) return;
+    var copy = {}; Object.keys(data).forEach(function (k) { if (k !== "id") copy[k] = data[k]; });
+    enqueue(coll + "/" + id, function () { return S.db.doc(coll + "/" + id).delete(); }).catch(onWriteError);
+    toast("Fila eliminada.", "Deshacer", function () {
+      enqueue(coll + "/" + id, function () { return S.db.doc(coll + "/" + id).set(copy); }).catch(onWriteError);
+    });
+  }
+  function saveListas(p) {
+    if (S.ro || !S.db) return Promise.resolve();
+    var ref = S.db.doc("config/listas");
+    return enqueue("config/listas", function () { return S.listas ? ref.update(p) : ref.set(Object.assign({ kilosPorVehiculo: 35000, transportadoras: [], productos: [], puertos: [], equivalencias: [] }, p)); }).catch(onWriteError);
+  }
+
+  /* ---------- tabla editable ---------- */
+  function Grid(o) {
+    var wrap = el("div", "tablewrap");
+    if (o.maxH) wrap.style.maxHeight = o.maxH;
+    var table = el("table", "grid"), thead = el("thead"), trh = el("tr"), tbody = el("tbody");
+    var colBy = {};
+    o.cols.forEach(function (c) {
+      colBy[c.key] = c;
+      var th = el("th", c.type === "num" ? "r" : "", c.label); if (c.w) th.style.minWidth = c.w + "px"; trh.appendChild(th);
+    });
+    if (o.onDelete) trh.appendChild(el("th", "x", ""));
+    thead.appendChild(trh); table.appendChild(thead); table.appendChild(tbody); wrap.appendChild(table);
+    var empty = el("div", "empty", o.emptyText || "Sin filas."); wrap.appendChild(empty);
+    var more = el("div", "more"), moreTxt = el("span"), moreBtn = el("button", "btn sm", "Mostrar más"); moreBtn.type = "button";
+    more.appendChild(moreTxt); more.appendChild(moreBtn); wrap.appendChild(more);
+    var map = new Map(), byId = new Map(), showN = o.pageSize || Infinity, last = [];
+    o.host.appendChild(wrap);
+
+    function disp(c, v) {
+      if (v == null) return "";
+      if (c.type === "num") return v === "" ? "" : fmtN(v, 6);
+      return String(v);
+    }
+    function build(id) {
+      var tr = el("tr"); tr.dataset.id = id; var cells = {};
+      o.cols.forEach(function (c) {
+        var td = el("td"), node;
+        td.dataset.key = c.key;
+        if (c.type === "computed") node = el("span", "cmp");
+        else if (c.type === "select") node = el("select");
+        else {
+          node = el("input");
+          node.type = ({ date: "date", time: "time", datetime: "datetime-local" })[c.type] || "text";
+          if (c.type === "num") { node.inputMode = "decimal"; node.className = "r"; }
+          if (c.list) node.setAttribute("list", c.list);
+          node.autocomplete = "off"; node.spellcheck = false;
+        }
+        node.setAttribute("aria-label", c.label);
+        if (c.w) td.style.minWidth = c.w + "px";
+        td.appendChild(node); tr.appendChild(td); cells[c.key] = { td: td, node: node, sig: "" };
+      });
+      if (o.onDelete) {
+        var td = el("td", "x"), b = el("button", "del", "×"); b.type = "button"; b.title = "Eliminar fila"; b.setAttribute("aria-label", "Eliminar fila");
+        td.appendChild(b); tr.appendChild(td);
+      }
+      return { tr: tr, cells: cells };
+    }
+    function fill(e, r, force) {
+      var d = r.d;
+      e.tr.className = o.rowClass ? o.rowClass(d) : "";
+      o.cols.forEach(function (c) {
+        var cell = e.cells[c.key], node = cell.node, cls = (c.type === "num" ? "r " : "") + (c.cls ? c.cls(d) : "");
+        if (c.type === "computed") { cell.td.className = cls; c.render(d, node); return; }
+        node.disabled = S.ro;
+        if (c.type === "select") {
+          var opts = c.opts(), cur = d[c.key] == null ? "" : String(d[c.key]);
+          var list = (cur === "" || opts.indexOf(cur) > -1) ? opts : opts.concat([cur]);
+          var sig = list.join("\u0001");
+          if (sig !== cell.sig) {
+            node.textContent = ""; var o0 = el("option", null, "—"); o0.value = ""; node.appendChild(o0);
+            list.forEach(function (x) { var op = el("option", null, x); op.value = x; node.appendChild(op); });
+            cell.sig = sig;
+          }
+          if (force || document.activeElement !== node) node.value = cur;
+          if (cur !== "" && opts.indexOf(cur) === -1) cls += " bad";
+        } else if (force || document.activeElement !== node) {
+          node.value = disp(c, d[c.key]);
+        }
+        cell.td.className = cls;
+      });
+    }
+    function update(force) {
+      var rows = o.getRows(); last = rows;
+      byId = new Map(); rows.forEach(function (r) { byId.set(r.id, r.d); });
+      var slice = rows.slice(0, showN), keep = new Set(), prev = null;
+      slice.forEach(function (r) {
+        var e = map.get(r.id);
+        if (!e) { e = build(r.id); map.set(r.id, e); }
+        keep.add(r.id); fill(e, r, force);
+        var ref = prev ? prev.nextSibling : tbody.firstChild;
+        if (e.tr !== ref) tbody.insertBefore(e.tr, ref);
+        prev = e.tr;
+      });
+      map.forEach(function (e, id) { if (!keep.has(id)) { e.tr.remove(); map.delete(id); } });
+      empty.hidden = rows.length > 0; table.hidden = rows.length === 0;
+      more.hidden = rows.length <= showN;
+      moreTxt.textContent = "Mostrando " + slice.length + " de " + rows.length;
+    }
+    moreBtn.addEventListener("click", function () { showN += o.pageSize; update(); });
+
+    function parse(c, node, d) {
+      var raw = node.value;
+      if (c.type === "num") {
+        var n = Lg.parseNum(raw);
+        if (n === null) return c.nullable ? null : 0;
+        if (typeof n === "string") return undefined;
+        return n;
+      }
+      if (c.type === "orden") {
+        var t = raw.trim(); if (t === "") return null;
+        return /^\d+$/.test(t) ? Number(t) : t;
+      }
+      if (c.type === "select" || c.type === "date" || c.type === "time" || c.type === "datetime") return raw;
+      var s = raw.trim(); return c.upper ? s.toUpperCase() : s;
+    }
+    function cellOf(ev) {
+      var td = ev.target.closest && ev.target.closest("td"); if (!td || !td.dataset.key) return null;
+      var tr = td.parentElement, id = tr.dataset.id, c = colBy[td.dataset.key];
+      return { td: td, tr: tr, id: id, c: c, d: byId.get(id), node: ev.target };
+    }
+    tbody.addEventListener("change", function (ev) {
+      var x = cellOf(ev); if (!x || !x.d || x.c.type === "computed") return;
+      var v = parse(x.c, x.node, x.d);
+      if (v === undefined) { toast("Escribe un número en " + x.c.label + "."); update(true); return; }
+      if (v === x.d[x.c.key] || (v === "" && x.d[x.c.key] == null)) return;
+      o.onEdit(x.id, x.c.key, v, x.d);
+    });
+    tbody.addEventListener("focusin", function (ev) {
+      var x = cellOf(ev); if (!x || !x.d || x.c.type !== "num") return;
+      var v = x.d[x.c.key]; x.node.value = (v == null || v === "") ? "" : String(v).replace(".", ",");
+      x.node.select();
+    });
+    tbody.addEventListener("focusout", function (ev) {
+      var x = cellOf(ev); if (!x || !x.d || x.c.type !== "num") return;
+      var n = Lg.parseNum(x.node.value); if (typeof n === "number") x.node.value = fmtN(n, 6);
+    });
+    tbody.addEventListener("keydown", function (ev) {
+      var x = cellOf(ev); if (!x) return;
+      if (ev.key === "Enter" && ev.target.tagName === "INPUT") {
+        ev.preventDefault(); var nx = x.tr.nextElementSibling; ev.target.blur();
+        var tgt = nx && nx.querySelector('td[data-key="' + x.c.key + '"] input,td[data-key="' + x.c.key + '"] select');
+        if (tgt) tgt.focus();
+      } else if (ev.key === "Escape") { update(true); ev.target.blur(); }
+    });
+    tbody.addEventListener("click", function (ev) {
+      var b = ev.target.closest && ev.target.closest("button.del"); if (!b) return;
+      var id = b.closest("tr").dataset.id, d = byId.get(id); if (d && o.onDelete) o.onDelete(id, d);
+    });
+    return { update: update, el: wrap, resetPage: function () { showN = o.pageSize || Infinity; } };
+  }
+
+  /* ---------- tabla de solo lectura ---------- */
+  function ReadTable(cols, opts) {
+    opts = opts || {};
+    var wrap = el("div", "tablewrap"); if (opts.maxH) wrap.style.maxHeight = opts.maxH;
+    var table = el("table"), thead = el("thead"), tr = el("tr"), tbody = el("tbody");
+    cols.forEach(function (c) { var th = el("th", c.align === "r" ? "r" : "", c.label); tr.appendChild(th); });
+    thead.appendChild(tr); table.appendChild(thead); table.appendChild(tbody); wrap.appendChild(table);
+    var empty = el("div", "empty", opts.emptyText || "Sin resultados."); wrap.appendChild(empty);
+    var more = el("div", "more"), moreTxt = el("span"), moreBtn = el("button", "btn sm", "Mostrar más"); moreBtn.type = "button";
+    more.appendChild(moreTxt); more.appendChild(moreBtn); wrap.appendChild(more);
+    var limit = opts.pageSize || 200, rowsNow = [];
+    function draw() {
+      tbody.textContent = "";
+      rowsNow.slice(0, limit).forEach(function (r) {
+        var t = el("tr");
+        cols.forEach(function (c) {
+          var td = el("td", "ro" + (c.align === "r" ? " r num" : "")), v = c.get(r);
+          if (v instanceof Node) td.appendChild(v); else td.textContent = v == null ? "" : v;
+          t.appendChild(td);
+        });
+        tbody.appendChild(t);
+      });
+      empty.hidden = rowsNow.length > 0; table.hidden = rowsNow.length === 0;
+      more.hidden = rowsNow.length <= limit;
+      moreTxt.textContent = "Mostrando " + Math.min(limit, rowsNow.length) + " de " + rowsNow.length;
+    }
+    moreBtn.addEventListener("click", function () { limit += opts.pageSize || 200; draw(); });
+    return { el: wrap, update: function (rows) { rowsNow = rows; draw(); } };
+  }
+  function pill(text, kind) { return el("span", "pill " + kind, text); }
+  function head(title, sub) {
+    var h = el("div", "page-head"), d = el("div");
+    d.appendChild(el("h1", null, title)); if (sub) d.appendChild(el("p", null, sub));
+    h.appendChild(d); return { el: h, right: h };
+  }
+  function selectField(label, id, getOpts, getVal, setVal, allLabel) {
+    var f = el("label", "field", label), s = el("select"); s.id = id; f.appendChild(s);
+    var sig = "";
+    function sync() {
+      var opts = getOpts(), cur = getVal(), key = opts.join("\u0001") + "|" + allLabel;
+      if (key !== sig) {
+        s.textContent = "";
+        var a = el("option", null, allLabel); a.value = ""; s.appendChild(a);
+        opts.forEach(function (x) { var o = el("option", null, x); o.value = x; s.appendChild(o); });
+        sig = key;
+      }
+      if (document.activeElement !== s) s.value = cur;
+    }
+    s.addEventListener("change", function () { setVal(s.value); renderCurrent(); });
+    return { el: f, sync: sync };
+  }
+  function inputField(label, id, type, getVal, setVal, extra) {
+    var f = el("label", "field", label), i = el("input"); i.type = type; i.id = id; if (extra) Object.keys(extra).forEach(function (k) { i.setAttribute(k, extra[k]); });
+    f.appendChild(i);
+    i.addEventListener("input", function () { setVal(i.value); renderCurrent(); });
+    return { el: f, sync: function () { if (document.activeElement !== i) i.value = getVal(); }, input: i };
+  }
+
+  /* ---------- vistas ---------- */
+  var views = {};
+
+  views.inicio = function (root) {
+    root.appendChild(head("Programación de granel", "Control de cargues, órdenes y descargues de VGR Italcol del Norte.").el);
+    var tiles = el("div", "tiles"); root.appendChild(tiles);
+    var tileEls = {};
+    [["ord", "Órdenes registradas", ""], ["comp", "Órdenes completas", ""], ["veh", "Vehículos programados este mes", ""], ["av", "Avance general", "Llegados sobre pedidos"]].forEach(function (t) {
+      var d = el("div", "tile"); d.appendChild(el("span", null, t[1])); var b = el("b", null, "0"); d.appendChild(b);
+      if (t[2]) d.appendChild(el("small", null, t[2]));
+      tiles.appendChild(d); tileEls[t[0]] = b;
+    });
+    var menuP = el("div", "panel"); menuP.appendChild(el("h2", null, "Menú"));
+    var menu = el("div", "menu"); menu.style.padding = "12px"; menuP.appendChild(menu);
+    NAV.slice(1).forEach(function (n) {
+      var b = el("button", "menu-card"); b.type = "button";
+      b.appendChild(el("h3", null, n[1])); b.appendChild(el("p", null, n[2])); b.appendChild(el("i", null, "Abrir ▸"));
+      b.addEventListener("click", function () { location.hash = n[0]; });
+      menu.appendChild(b);
+    });
+    var al = el("div", "panel"); al.appendChild(el("h2", null, "Requiere atención")); var ul = el("ul", "alerts"); al.appendChild(ul);
+    root.appendChild(al); root.appendChild(menuP);
+    return {
+      update: function () {
+        var d = derived(), est = d.est, t = todayIso(), pre = t.slice(0, 7);
+        tileEls.ord.textContent = fmtN(est.total);
+        tileEls.comp.textContent = fmtN(est.completas);
+        tileEls.veh.textContent = fmtN(S.cargues.reduce(function (a, c) { return a + (c.fecha.slice(0, 7) === pre ? (Number(c.veh) || 0) : 0); }, 0));
+        tileEls.av.textContent = Math.round(est.avance * 100) + "%";
+        var items = [];
+        var noReg = S.cargues.filter(ordenNoRegistrada).length;
+        var sinT = S.cargues.filter(function (c) { return !c.transportadora && (Number(c.veh) || 0) > 0; }).length;
+        var sinO = 0, exc = 0; d.rip.forEach(function (v) { if (v === "SIN ORDEN") sinO++; else if (v === "EXCEDE ORDEN") exc++; });
+        items.push([noReg, "cargues con una orden que no está registrada en Órdenes", noReg ? "bad" : "ok", "cargues"]);
+        items.push([sinT, "cargues sin transportadora", sinT ? "bad" : "ok", "cargues"]);
+        items.push([sinO, "descargues sin orden asignada", sinO ? "bad" : "ok", "descargues", "SIN ORDEN"]);
+        items.push([exc, "descargues que exceden los vehículos de su orden", exc ? "warn" : "ok", "descargues", "EXCEDE ORDEN"]);
+        items.push([est.enProceso, "órdenes en proceso", "", "estado"]);
+        items.push([est.pendientes, "órdenes pendientes, sin ningún carro recibido", est.pendientes ? "warn" : "ok", "estado"]);
+        ul.textContent = "";
+        items.forEach(function (it) {
+          var li = el("li"); li.appendChild(el("span", "n " + it[2], fmtN(it[0]))); li.appendChild(el("span", "t", it[1]));
+          var b = el("button", "btn sm", "Ver"); b.type = "button";
+          b.addEventListener("click", function () { if (it[4]) S.dq.estado = it[4]; location.hash = it[3]; });
+          li.appendChild(b); ul.appendChild(li);
+        });
+      }
+    };
+  };
+
+  views.cargues = function (root) {
+    root.appendChild(head("Cargues", "Escriba en los cuadros de cada día. Los kilos se calculan solos (vehículos × kilos por vehículo); si no son carros completos, escriba encima los kilos reales.").el);
+    var bar = el("div", "weekbar"), left = el("div", "tools"), lbl = el("div", "lbl");
+    var prev = el("button", "btn", "◂ Semana anterior"), next = el("button", "btn", "Semana siguiente ▸"), hoy = el("button", "btn", "Esta semana");
+    [prev, next, hoy].forEach(function (b) { b.type = "button"; });
+    var wf = el("label", "field", "Lunes de la semana"), wi = el("input"); wi.type = "date"; wf.appendChild(wi);
+    left.appendChild(prev); left.appendChild(wf); left.appendChild(next); left.appendChild(hoy);
+    bar.appendChild(left); bar.appendChild(lbl); root.appendChild(bar);
+    function setWeek(iso) { if (!iso) return; S.week = Lg.mondayOf(iso); renderCurrent(); }
+    prev.addEventListener("click", function () { setWeek(Lg.addDays(S.week, -7)); });
+    next.addEventListener("click", function () { setWeek(Lg.addDays(S.week, 7)); });
+    hoy.addEventListener("click", function () { setWeek(todayIso()); });
+    wi.addEventListener("change", function () { setWeek(wi.value); });
+
+    var days = [];
+    for (var k = 0; k < 6; k++) (function (k) {
+      var sec = el("div", "daysec"), hd = el("div", "dayhead"), h3 = el("h3"), tot = el("span", "tot"), add = el("button", "btn sm", "+ Fila");
+      add.type = "button"; hd.appendChild(h3); hd.appendChild(add); hd.appendChild(tot); sec.appendChild(hd); root.appendChild(sec);
+      function iso() { return Lg.addDays(S.week, k); }
+      var grid = Grid({
+        host: sec, emptyText: "Sin cargues este día. Use + Fila para agregar uno.",
+        cols: [
+          { key: "veh", label: "Veh.", type: "num", w: 64 },
+          { key: "kilos", label: "Kilos", type: "num", w: 100 },
+          { key: "transportadora", label: "Transportadora", type: "select", opts: function () { return LST().transportadoras; }, w: 150, cls: function (d) { return !d.transportadora ? "bad" : ""; } },
+          { key: "producto", label: "Producto", type: "select", opts: function () { return LST().productos; }, w: 120 },
+          { key: "orden", label: "Orden", type: "orden", list: "dl-orden", w: 90, cls: function (d) { return ordenNoRegistrada(d) ? "bad" : ""; } },
+          { key: "lote", label: "Lote", type: "text", w: 140 },
+          { key: "puerto", label: "Puerto", type: "select", opts: function () { return LST().puertos; }, w: 240 },
+          { key: "cumplimiento", label: "Cumplimiento", type: "text", w: 220 }
+        ],
+        getRows: function () { var f = iso(); return S.cargues.filter(function (c) { return c.fecha === f; }).map(function (c) { return { id: c.id, d: c }; }); },
+        onEdit: function (id, key, val, d) {
+          var p = {}; p[key] = val;
+          if (key === "veh") { if (!d.kilosManual) p.kilos = val * kpv(); }
+          if (key === "kilos") p.kilosManual = val !== (Number(d.veh) || 0) * kpv();
+          patch("cargues", id, p);
+        },
+        onDelete: function (id, d) { removeRow("cargues", id, d); }
+      });
+      add.addEventListener("click", function () {
+        create("cargues", { fecha: iso(), veh: 1, kilos: kpv(), kilosManual: false, transportadora: "", producto: "", orden: null, lote: "", puerto: "", cumplimiento: "" });
+      });
+      days.push({ sec: sec, h3: h3, tot: tot, grid: grid, iso: iso });
+    })(k);
+
+    return {
+      update: function (force) {
+        var f = S.week, t = todayIso(), tv = 0, tk = 0;
+        if (document.activeElement !== wi) wi.value = f;
+        days.forEach(function (d) {
+          var iso = d.iso(), rows = S.cargues.filter(function (c) { return c.fecha === iso; });
+          var v = rows.reduce(function (a, c) { return a + (Number(c.veh) || 0); }, 0), kg = rows.reduce(function (a, c) { return a + (Number(c.kilos) || 0); }, 0);
+          tv += v; tk += kg;
+          d.h3.textContent = Lg.dayName(iso) + " · " + Lg.ddmmyyyy(iso);
+          d.tot.textContent = fmtN(v) + " veh. · " + fmtN(kg) + " kg";
+          d.sec.classList.toggle("today", iso === t);
+          d.grid.update(force);
+        });
+        lbl.textContent = "Semana " + Lg.isoWeek(f) + " · del " + Lg.ddmmyyyy(f) + " al " + Lg.ddmmyyyy(Lg.addDays(f, 5)) + " · " + fmtN(tv) + " veh. · " + fmtN(tk) + " kg";
+      }
+    };
+  };
+
+  views.consulta = function (root) {
+    root.appendChild(head("Consulta de cargues", "Elija los filtros y la lista se acomoda sola. Deje en blanco lo que no quiera filtrar.").el);
+    var f = el("div", "filters"); root.appendChild(f);
+    var fd = inputField("Desde", "q-desde", "date", function () { return S.fq.desde; }, function (v) { S.fq.desde = v; });
+    var fh = inputField("Hasta", "q-hasta", "date", function () { return S.fq.hasta; }, function (v) { S.fq.hasta = v; });
+    var ft = selectField("Transportadora", "q-transp", function () { return LST().transportadoras; }, function () { return S.fq.transp; }, function (v) { S.fq.transp = v; }, "TODOS");
+    var fp = selectField("Producto", "q-prod", function () { return LST().productos; }, function () { return S.fq.prod; }, function (v) { S.fq.prod = v; }, "TODOS");
+    var fo = inputField("Orden", "q-orden", "text", function () { return S.fq.orden; }, function (v) { S.fq.orden = v; }, { inputmode: "numeric", placeholder: "Ej. 3150" });
+    var fu = selectField("Puerto", "q-puerto", function () { return LST().puertos; }, function () { return S.fq.puerto; }, function (v) { S.fq.puerto = v; }, "TODOS");
+    var fs = [fd, fh, ft, fp, fo, fu]; fs.forEach(function (x) { f.appendChild(x.el); });
+    var tiles = el("div", "tiles"), t1 = el("div", "tile"), t2 = el("div", "tile"), t3 = el("div", "tile");
+    [[t1, "Vehículos"], [t2, "Kilos"], [t3, "Cargues"]].forEach(function (p) { p[0].appendChild(el("span", null, p[1])); p[0].appendChild(el("b", null, "0")); tiles.appendChild(p[0]); });
+    root.appendChild(tiles);
+    var rt = ReadTable([
+      { label: "Fecha", get: function (r) { return Lg.ddmmyyyy(r.fecha); } },
+      { label: "Día", get: function (r) { return Lg.dayName(r.fecha); } },
+      { label: "Veh.", align: "r", get: function (r) { return fmtN(r.veh); } },
+      { label: "Kilos", align: "r", get: function (r) { return fmtN(r.kilos); } },
+      { label: "Transportadora", get: function (r) { return r.transportadora; } },
+      { label: "Producto", get: function (r) { return r.producto; } },
+      { label: "Orden", get: function (r) { return r.orden == null ? "" : String(r.orden); } },
+      { label: "Motonave", get: function (r) { var o = derived().ordMap.get(r.orden); return o ? o.motonave : (r.orden == null || r.orden === "" ? "" : pill("NO REGISTRADA", "bad")); } },
+      { label: "Lote", get: function (r) { return r.lote; } },
+      { label: "Puerto", get: function (r) { return r.puerto; } },
+      { label: "Cumplimiento", get: function (r) { return r.cumplimiento; } }
+    ], { maxH: "62vh", emptyText: "Ningún cargue coincide con los filtros." });
+    root.appendChild(rt.el);
+    return {
+      update: function () {
+        fs.forEach(function (x) { x.sync(); });
+        var q = S.fq, on = q.orden.trim();
+        var rows = S.cargues.filter(function (c) {
+          return (!q.desde || c.fecha >= q.desde) && (!q.hasta || c.fecha <= q.hasta) &&
+            (!q.transp || c.transportadora === q.transp) && (!q.prod || c.producto === q.prod) && (!q.puerto || c.puerto === q.puerto) &&
+            (!on || String(c.orden == null ? "" : c.orden) === on);
+        }).sort(function (a, b) { return a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : a.ord - b.ord; });
+        t1.lastChild.textContent = fmtN(rows.reduce(function (a, c) { return a + (Number(c.veh) || 0); }, 0));
+        t2.lastChild.textContent = fmtN(rows.reduce(function (a, c) { return a + (Number(c.kilos) || 0); }, 0));
+        t3.lastChild.textContent = fmtN(rows.length);
+        rt.update(rows);
+      }
+    };
+  };
+
+  views.ordenes = function (root) {
+    root.appendChild(head("Órdenes", "Registre cada orden con su motonave y kilos. Con estos datos se asignan solos los descargues.").el);
+    var tools = el("div", "tools"), search = el("input", "search"), add = el("button", "btn primary", "+ Orden"), cnt = el("span");
+    search.type = "search"; search.placeholder = "Buscar orden, motonave, transportadora…"; search.setAttribute("aria-label", "Buscar en órdenes"); add.type = "button";
+    tools.appendChild(search); tools.appendChild(add); tools.appendChild(el("span", "grow")); tools.appendChild(cnt); root.appendChild(tools);
+    search.addEventListener("input", function () { S.oq = search.value; grid.resetPage(); renderCurrent(); });
+    add.addEventListener("click", function () {
+      create("ordenes", { orden: null, puerto: "", producto: "", motonave: "", bl: "", importacion: "", transportadora: "", kilos: 0, vehiculos: 0, obs: "" });
+      toast("Fila nueva al final de la tabla.");
+    });
+    var grid = Grid({
+      host: root, pageSize: 100, maxH: "66vh", emptyText: "No hay órdenes que coincidan.",
+      cols: [
+        { key: "orden", label: "Orden", type: "orden", w: 80 },
+        { key: "puerto", label: "Puerto", type: "select", opts: function () { return LST().puertos; }, w: 240 },
+        { key: "producto", label: "Producto", type: "select", opts: function () { return LST().productos; }, w: 120 },
+        { key: "motonave", label: "Motonave", type: "text", w: 150 },
+        { key: "bl", label: "BL", type: "text", w: 60 },
+        { key: "importacion", label: "Importación", type: "text", w: 110 },
+        { key: "transportadora", label: "Transportadora", type: "select", opts: function () { return LST().transportadoras; }, w: 150 },
+        { key: "kilos", label: "Kilos orden", type: "num", w: 100 },
+        { key: "vehiculos", label: "Vehículos", type: "num", w: 80 },
+        { key: "obs", label: "Observaciones", type: "text", w: 260 }
+      ],
+      getRows: function () {
+        var q = S.oq.trim().toLowerCase();
+        return S.ordenes.filter(function (o) {
+          return !q || [o.orden, o.puerto, o.producto, o.motonave, o.bl, o.importacion, o.transportadora, o.obs].join(" ").toLowerCase().indexOf(q) > -1;
+        }).map(function (o) { return { id: o.id, d: o }; });
+      },
+      onEdit: function (id, key, val, d) {
+        var p = {}; p[key] = val;
+        if (key === "vehiculos" && (!d.kilos || d.kilos === (Number(d.vehiculos) || 0) * kpv())) p.kilos = val * kpv();
+        patch("ordenes", id, p);
+      },
+      onDelete: function (id, d) { removeRow("ordenes", id, d); }
+    });
+    return { update: function (force) { if (document.activeElement !== search) search.value = S.oq; cnt.textContent = fmtN(S.ordenes.length) + " órdenes"; grid.update(force); } };
+  };
+
+  views.descargues = function (root) {
+    root.appendChild(head("Descargues", "Carros recibidos. La orden (RIP) se asigna sola según puerto, motonave, BL y transportadora, por fecha de salida y respetando los vehículos de cada orden.").el);
+    var f = el("div", "filters"); root.appendChild(f);
+    var fq = el("label", "field", "Buscar"), si = el("input"); si.type = "search"; si.placeholder = "Placa, conductor, motonave…"; fq.appendChild(si);
+    var fe = selectField("Orden asignada", "d-estado", function () { return ["SIN ORDEN", "EXCEDE ORDEN"]; }, function () { return S.dq.estado; }, function (v) { S.dq.estado = v; grid.resetPage(); }, "Todas");
+    var fu = selectField("Puerto", "d-puerto", function () { return LST().puertos; }, function () { return S.dq.puerto; }, function (v) { S.dq.puerto = v; grid.resetPage(); }, "Todos");
+    var ob = el("button", "btn", "Recientes primero"); ob.type = "button";
+    var add = el("button", "btn primary", "+ Descargue"); add.type = "button";
+    f.appendChild(fq); f.appendChild(fe.el); f.appendChild(fu.el); f.appendChild(ob); f.appendChild(add);
+    si.addEventListener("input", function () { S.dq.q = si.value; grid.resetPage(); renderCurrent(); });
+    ob.addEventListener("click", function () { S.dq.recientes = !S.dq.recientes; renderCurrent(); });
+    add.addEventListener("click", function () {
+      create("descargues", { ptm: "", tis: "", puerto: "", salida: "", placa: "", turno: null, fechaDescargue: todayIso(), hora: "", peso: 0, articulo: "", transportadora: "", motonave: "", bl: "", remesa: "", conductor: "" });
+      S.dq.recientes = true; S.dq.q = ""; S.dq.estado = ""; S.dq.puerto = ""; toast("Fila nueva al inicio de la tabla.");
+    });
+    var info = el("div", "help"); root.appendChild(info);
+    var grid = Grid({
+      host: root, pageSize: 80, maxH: "64vh", emptyText: "No hay descargues que coincidan.",
+      cols: [
+        { key: "_rip", label: "Orden (RIP)", type: "computed", w: 120, render: function (d, node) {
+            var v = derived().rip.get(d.id); node.textContent = "";
+            if (v === "" || v == null) return;
+            node.appendChild(typeof v === "number" ? pill(String(v), "num") : pill(v, v === "SIN ORDEN" ? "bad" : "warn"));
+          } },
+        { key: "ptm", label: "PTM", type: "text", w: 70 },
+        { key: "tis", label: "TIS", type: "text", w: 70 },
+        { key: "puerto", label: "Puerto", type: "text", list: "dl-puerto", w: 230 },
+        { key: "salida", label: "Salida de puerto", type: "datetime", w: 170 },
+        { key: "placa", label: "Placa", type: "text", upper: true, w: 90 },
+        { key: "turno", label: "Turno", type: "num", nullable: true, w: 60 },
+        { key: "fechaDescargue", label: "F. descargue", type: "date", w: 140 },
+        { key: "hora", label: "Hora", type: "time", w: 100 },
+        { key: "peso", label: "Peso", type: "num", w: 90 },
+        { key: "articulo", label: "Artículo", type: "text", w: 190 },
+        { key: "transportadora", label: "Transportadora", type: "text", list: "dl-equiv", w: 220 },
+        { key: "motonave", label: "Motonave", type: "text", w: 170 },
+        { key: "bl", label: "BL", type: "text", w: 60 },
+        { key: "remesa", label: "Remesa", type: "text", w: 100 },
+        { key: "conductor", label: "Conductor", type: "text", w: 240 }
+      ],
+      getRows: function () {
+        var q = S.dq.q.trim().toLowerCase(), rip = derived().rip;
+        var rows = S.descargues.filter(function (d) {
+          if (S.dq.estado && rip.get(d.id) !== S.dq.estado) return false;
+          if (S.dq.puerto && String(d.puerto).replace(/ /g, "").toUpperCase() !== S.dq.puerto.replace(/ /g, "").toUpperCase()) return false;
+          return !q || [d.placa, d.conductor, d.motonave, d.transportadora, d.articulo, d.bl, d.remesa, rip.get(d.id)].join(" ").toLowerCase().indexOf(q) > -1;
+        });
+        if (S.dq.recientes) rows = rows.slice().reverse();
+        return rows.map(function (d) { return { id: d.id, d: d }; });
+      },
+      onEdit: function (id, key, val) { var p = {}; p[key] = val; patch("descargues", id, p); },
+      onDelete: function (id, d) { removeRow("descargues", id, d); }
+    });
+    return {
+      update: function (force) {
+        if (document.activeElement !== si) si.value = S.dq.q;
+        fe.sync(); fu.sync(); ob.textContent = S.dq.recientes ? "Recientes primero" : "Antiguos primero";
+        var sin = 0, exc = 0; derived().rip.forEach(function (v) { if (v === "SIN ORDEN") sin++; else if (v === "EXCEDE ORDEN") exc++; });
+        info.textContent = fmtN(S.descargues.length) + " descargues · " + sin + " sin orden · " + exc + " exceden su orden";
+        grid.update(force);
+      }
+    };
+  };
+
+  views.estado = function (root) {
+    root.appendChild(head("Estado de órdenes", "Se llena solo con Órdenes y Descargues. Aquí no se escribe.").el);
+    var tiles = el("div", "tiles"), te = {};
+    [["tot", "Órdenes"], ["comp", "Completas"], ["proc", "En proceso"], ["pend", "Pendientes"], ["av", "Avance general"]].forEach(function (t) {
+      var d = el("div", "tile"); d.appendChild(el("span", null, t[1])); te[t[0]] = el("b", null, "0"); d.appendChild(te[t[0]]); tiles.appendChild(d);
+    });
+    root.appendChild(tiles);
+    var chips = el("div", "chips"), chipEls = {};
+    ["TODOS", "PENDIENTE", "EN PROCESO", "COMPLETA", "EXCEDIDA", "ANULADA"].forEach(function (n) {
+      var b = el("button", "chip", n === "TODOS" ? "Todas" : n.charAt(0) + n.slice(1).toLowerCase()); b.type = "button";
+      b.addEventListener("click", function () { S.eq = n; renderCurrent(); }); chips.appendChild(b); chipEls[n] = b;
+    });
+    root.appendChild(chips);
+    var kind = { "COMPLETA": "good", "EXCEDIDA": "warn", "EN PROCESO": "info", "PENDIENTE": "gray", "ANULADA": "bad" };
+    var rt = ReadTable([
+      { label: "Orden", get: function (r) { return String(r.orden); } },
+      { label: "Producto", get: function (r) { return r.producto; } },
+      { label: "Motonave", get: function (r) { return r.motonave; } },
+      { label: "Transportadora", get: function (r) { return r.transportadora; } },
+      { label: "Carros pedidos", align: "r", get: function (r) { return fmtN(r.pedidos); } },
+      { label: "Carros que llegaron", align: "r", get: function (r) { return fmtN(r.llegaron); } },
+      { label: "Kilos que llegaron", align: "r", get: function (r) { return fmtN(r.kilos); } },
+      { label: "Faltan", align: "r", get: function (r) { return fmtN(r.faltan); } },
+      { label: "Avance", get: function (r) {
+          var w = el("div", "bar-wrap"), b = el("div", "bar"), i = el("i"), pc = r.pedidos ? Math.min(100, Math.round(r.llegaron / r.pedidos * 100)) : 0;
+          i.style.width = pc + "%"; if (r.estado === "COMPLETA") i.className = "good"; if (r.estado === "EXCEDIDA") i.className = "warn";
+          b.appendChild(i); w.appendChild(b); w.appendChild(el("span", "num", pc + "%")); return w; } },
+      { label: "Estado", get: function (r) { return pill(r.estado, kind[r.estado]); } }
+    ], { maxH: "64vh", emptyText: "No hay órdenes en este estado." });
+    root.appendChild(rt.el);
+    return {
+      update: function () {
+        var est = derived().est;
+        te.tot.textContent = fmtN(est.total); te.comp.textContent = fmtN(est.completas + est.excedidas); te.proc.textContent = fmtN(est.enProceso);
+        te.pend.textContent = fmtN(est.pendientes); te.av.textContent = Math.round(est.avance * 100) + "%";
+        Object.keys(chipEls).forEach(function (k) { chipEls[k].setAttribute("aria-pressed", S.eq === k ? "true" : "false"); });
+        rt.update(est.rows.filter(function (r) { return S.eq === "TODOS" || r.estado === S.eq; }));
+      }
+    };
+  };
+
+  views.resumen = function (root) {
+    root.appendChild(head("Resumen del mes", "Vehículos programados por semana, calculados desde Cargues.").el);
+    var f = el("div", "filters"); root.appendChild(f);
+    var fy = inputField("Año", "r-y", "number", function () { return String(S.rs.y); }, function (v) { var n = parseInt(v, 10); if (n > 1999 && n < 2100) S.rs.y = n; }, { min: "2000", max: "2099" });
+    var fm = selectField("Mes", "r-m", function () { return MESES; }, function () { return MESES[S.rs.m - 1]; }, function (v) { var i = MESES.indexOf(v); if (i > -1) S.rs.m = i + 1; }, "Mes");
+    var fu = selectField("Puerto", "r-puerto", function () { return LST().puertos; }, function () { return S.rs.puerto; }, function (v) { S.rs.puerto = v; }, "TODOS");
+    var fp = selectField("Producto (tabla 1)", "r-prod", function () { return LST().productos; }, function () { return S.rs.producto; }, function (v) { S.rs.producto = v; }, "TODOS");
+    var ft = selectField("Transportadora (tabla 2)", "r-transp", function () { return LST().transportadoras; }, function () { return S.rs.transportadora; }, function (v) { S.rs.transportadora = v; }, "TODAS");
+    var fs = [fy, fm, fu, fp, ft]; fs.forEach(function (x) { f.appendChild(x.el); });
+    var p1 = el("div", "panel"), h1 = el("h2"), w1 = el("div", "tablewrap"), p2 = el("div", "panel"), h2 = el("h2"), w2 = el("div", "tablewrap");
+    p1.appendChild(h1); p1.appendChild(w1); p2.appendChild(h2); p2.appendChild(w2); root.appendChild(p1); root.appendChild(p2);
+    function matrix(host, label, m, weeks) {
+      host.textContent = "";
+      var t = el("table"), th = el("thead"), tr = el("tr"), tb = el("tbody");
+      tr.appendChild(el("th", null, label));
+      weeks.forEach(function (w) { var h = el("th", "r"); h.appendChild(document.createTextNode(w.label)); h.appendChild(el("br")); h.appendChild(document.createTextNode(w.range)); tr.appendChild(h); });
+      ["Total veh.", "Total kilos", "% partic."].forEach(function (x) { tr.appendChild(el("th", "r", x)); });
+      th.appendChild(tr); t.appendChild(th); t.appendChild(tb);
+      m.rows.concat([m.total]).forEach(function (r) {
+        var row = el("tr", r.name === "TOTAL" ? "total" : ""); row.appendChild(el("td", "ro", r.name));
+        r.weeks.forEach(function (v) { row.appendChild(el("td", "ro r num", v ? fmtN(v) : "·")); });
+        row.appendChild(el("td", "ro r num", fmtN(r.veh))); row.appendChild(el("td", "ro r num", fmtN(r.kilos)));
+        var td = el("td", "ro"), bw = el("div", "bar-wrap"), b = el("div", "bar"), i = el("i"); i.style.width = Math.round(r.pct * 100) + "%";
+        b.appendChild(i); bw.appendChild(b); bw.appendChild(el("span", "num", (r.pct * 100).toFixed(1) + "%")); td.appendChild(bw); row.appendChild(td);
+        tb.appendChild(row);
+      });
+      host.appendChild(t);
+    }
+    return {
+      update: function () {
+        fs.forEach(function (x) { x.sync(); });
+        var weeks = Lg.monthWeeks(S.rs.y, S.rs.m), rs = S.rs, title = MESES[rs.m - 1] + " " + rs.y;
+        var base = S.cargues.filter(function (c) { return c.fecha.slice(0, 7) === rs.y + "-" + String(rs.m).padStart(2, "0"); });
+        h1.textContent = "Por transportadora · " + title; h2.textContent = "Por producto · " + title;
+        matrix(w1, "Transportadora", Lg.resumenMatriz(base, weeks, LST().transportadoras, "transportadora", { puerto: rs.puerto, producto: rs.producto }), weeks);
+        matrix(w2, "Producto", Lg.resumenMatriz(base, weeks, LST().productos, "producto", { puerto: rs.puerto, transportadora: rs.transportadora }), weeks);
+      }
+    };
+  };
+
+  views.listas = function (root) {
+    root.appendChild(head("Listas y parámetros", "Agregue nombres al final de cada lista: aparecen en los desplegables y en el resumen. Cambiar un nombre aquí no cambia las filas ya escritas.").el);
+    var kp = el("div", "filters"), kf = inputField("Kilos por vehículo", "l-kpv", "text", function () { return fmtN(kpv(), 0); }, function () {}, { inputmode: "numeric" });
+    kp.appendChild(kf.el); root.appendChild(kp);
+    kf.input.addEventListener("input", function () {}); /* guarda al salir del campo */
+    kf.input.addEventListener("change", function () {
+      var n = Lg.parseNum(kf.input.value); if (typeof n !== "number" || n <= 0) { toast("Escribe un número mayor que cero."); return; }
+      saveListas({ kilosPorVehiculo: n });
+    });
+    var wrap = el("div", "lists"); root.appendChild(wrap);
+    function listEditor(title, field) {
+      var p = el("div", "panel"), body = el("div"); p.appendChild(el("h2", null, title)); p.appendChild(body);
+      var add = el("div", "ladd"), ai = el("input"), ab = el("button", "btn sm", "Agregar"); ai.placeholder = "Nuevo nombre"; ai.setAttribute("aria-label", "Nuevo en " + title); ab.type = "button";
+      add.appendChild(ai); add.appendChild(ab); p.appendChild(add); wrap.appendChild(p);
+      function doAdd() { var v = ai.value.trim(); if (!v) return; var arr = (LST()[field] || []).slice(); if (arr.some(function (x) { return x.toUpperCase() === v.toUpperCase(); })) { toast("Ese nombre ya está en la lista."); return; } arr.push(v); var q = {}; q[field] = arr; saveListas(q); ai.value = ""; }
+      ab.addEventListener("click", doAdd); ai.addEventListener("keydown", function (e) { if (e.key === "Enter") doAdd(); });
+      return {
+        update: function () {
+          if (body.contains(document.activeElement)) return;
+          var arr = LST()[field] || []; body.textContent = "";
+          arr.forEach(function (name, i) {
+            var r = el("div", "lrow"), inp = el("input"), del = el("button", "del", "×"); inp.value = name; inp.setAttribute("aria-label", title + " " + (i + 1)); del.type = "button"; del.title = "Quitar"; del.setAttribute("aria-label", "Quitar " + name);
+            inp.addEventListener("change", function () { var v = inp.value.trim(), a = (LST()[field] || []).slice(); if (!v) { inp.value = name; return; } a[i] = v; var q = {}; q[field] = a; saveListas(q); });
+            del.addEventListener("click", function () { var a = (LST()[field] || []).slice(); a.splice(i, 1); var q = {}; q[field] = a; saveListas(q); toast("Quitado de la lista: " + name, "Deshacer", function () { var b = (LST()[field] || []).slice(); b.splice(i, 0, name); var q2 = {}; q2[field] = b; saveListas(q2); }); });
+            r.appendChild(inp); r.appendChild(del); body.appendChild(r);
+          });
+        }
+      };
+    }
+    var eds = [listEditor("Transportadoras", "transportadoras"), listEditor("Productos", "productos"), listEditor("Puertos", "puertos")];
+    var pe = el("div", "panel"), eb = el("div"); pe.appendChild(el("h2", null, "Nombre en el puerto → transportadora")); pe.appendChild(eb);
+    pe.appendChild(el("div", "help", "Sirve para asignar la orden de cada descargue. Si el puerto escribe distinto el nombre de la transportadora, agréguelo aquí."));
+    var ea = el("div", "ladd"), en = el("input"), eadd = el("button", "btn sm", "Agregar"); en.placeholder = "Nombre como lo escribe el puerto"; en.setAttribute("aria-label", "Nombre en el puerto"); eadd.type = "button";
+    ea.appendChild(en); ea.appendChild(eadd); pe.appendChild(ea); pe.style.gridColumn = "1 / -1"; wrap.appendChild(pe);
+    eadd.addEventListener("click", function () { var v = en.value.trim(); if (!v) return; var a = (LST().equivalencias || []).slice(); a.push({ n: v, t: "" }); saveListas({ equivalencias: a }); en.value = ""; });
+    function eqUpdate() {
+      if (eb.contains(document.activeElement)) return;
+      var arr = LST().equivalencias || []; eb.textContent = "";
+      arr.forEach(function (e, i) {
+        var r = el("div", "lrow"), n = el("input"), s = el("select"), del = el("button", "del", "×");
+        n.value = e.n; n.setAttribute("aria-label", "Nombre en el puerto " + (i + 1)); del.type = "button"; del.title = "Quitar"; del.setAttribute("aria-label", "Quitar " + e.n);
+        var o0 = el("option", null, "—"); o0.value = ""; s.appendChild(o0);
+        var opts = (LST().transportadoras || []).slice(); if (e.t && opts.indexOf(e.t) === -1) opts.push(e.t);
+        opts.forEach(function (x) { var o = el("option", null, x); o.value = x; s.appendChild(o); }); s.value = e.t || ""; s.setAttribute("aria-label", "Transportadora de " + e.n);
+        function save() { var a = (LST().equivalencias || []).map(function (x) { return { n: x.n, t: x.t }; }); a[i] = { n: n.value.trim() || e.n, t: s.value }; saveListas({ equivalencias: a }); }
+        n.addEventListener("change", save); s.addEventListener("change", save);
+        del.addEventListener("click", function () { var a = (LST().equivalencias || []).slice(); a.splice(i, 1); saveListas({ equivalencias: a }); });
+        r.appendChild(n); r.appendChild(s); r.appendChild(del); eb.appendChild(r);
+      });
+    }
+    return {
+      update: function () {
+        kf.sync(); eds.forEach(function (x) { x.update(); }); eqUpdate();
+      }
+    };
+  };
+
+  /* ---------- navegación y ciclo de vida ---------- */
+  var inst = {}, rafId = 0;
+  function ensure(name) {
+    if (!inst[name]) inst[name] = views[name]($("v-" + name));
+    return inst[name];
+  }
+  function activeInside() {
+    var a = document.activeElement; return a && a !== document.body && $("v-" + S.view).contains(a);
+  }
+  function renderCurrent(force) {
+    if (!S.db) return;
+    ensure(S.view).update(force);
+    refreshLists();
+  }
+  function refreshLists() {
+    function fillDl(id, arr) {
+      var dl = $(id), sig = arr.join("\u0001");
+      if (dl.dataset.sig === sig) return; dl.dataset.sig = sig; dl.textContent = "";
+      arr.forEach(function (x) { var o = el("option"); o.value = x; dl.appendChild(o); });
+    }
+    var L = LST();
+    fillDl("dl-transp", L.transportadoras || []); fillDl("dl-puerto", L.puertos || []); fillDl("dl-prod", L.productos || []);
+    fillDl("dl-equiv", (L.equivalencias || []).map(function (e) { return e.n; }));
+    fillDl("dl-orden", S.ordenes.filter(function (o) { return typeof o.orden === "number"; }).map(function (o) { return String(o.orden); }));
+  }
+  function schedule() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(function () { rafId = 0; renderCurrent(); refreshSync(); });
+  }
+  function route() {
+    var h = (location.hash || "").slice(1), ok = NAV.some(function (n) { return n[0] === h; });
+    S.view = ok ? h : "inicio";
+    NAV.forEach(function (n) { $("v-" + n[0]).hidden = n[0] !== S.view; });
+    document.querySelectorAll("#nav a").forEach(function (a) {
+      if (a.dataset.v === S.view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    });
+    renderCurrent();
+  }
+  function buildNav() {
+    var nav = $("nav");
+    NAV.forEach(function (n) {
+      var a = el("a", null, n[1]); a.href = "#" + n[0]; a.dataset.v = n[0]; nav.appendChild(a);
+    });
+    var ex = el("a", null, "Descargar Excel"); ex.href = "#"; ex.style.marginTop = "10px"; ex.style.border = "1px solid rgba(255,255,255,.3)";
+    ex.addEventListener("click", function (e) { e.preventDefault(); exportXlsx(); }); nav.appendChild(ex);
+    if (window.SBDB && !(window.claude && window.claude.use)) {
+      var im = el("a", null, "Importar respaldo"); im.href = "#"; im.style.border = "1px solid rgba(255,255,255,.3)"; im.style.marginTop = "6px";
+      var fi = document.createElement("input"); fi.type = "file"; fi.accept = ".json"; fi.hidden = true;
+      im.addEventListener("click", function (e) { e.preventDefault(); fi.click(); });
+      fi.addEventListener("change", function () {
+        var f = fi.files[0]; if (!f) return;
+        if (!confirm("Esto carga el respaldo y reemplaza las filas con el mismo identificador. ¿Continuar?")) { fi.value = ""; return; }
+        f.text().then(function (t) { return window.SBDB.importAll(JSON.parse(t)); })
+          .then(function (n) { toast("Respaldo cargado: " + n + " registros."); })
+          .catch(function () { toast("No se pudo cargar el respaldo."); }); fi.value = "";
+      });
+      nav.appendChild(im); document.body.appendChild(fi);
+      var so = el("a", null, "Cerrar sesión"); so.href = "#"; so.style.border = "1px solid rgba(255,255,255,.3)"; so.style.marginTop = "6px"; so.addEventListener("click", function (e) { e.preventDefault(); window.SBDB.signOut(); }); nav.appendChild(so); }
+  }
+
+  /* ---------- exportar a Excel ---------- */
+  function xd(iso) { var d = Lg.dateFromIso(iso); return d ? new Date(d.getTime() + 12 * 3600e3) : (iso || ""); }
+  async function exportXlsx() {
+    if (!window.XLSX) { toast("No cargó la librería de Excel. Recarga la página."); return; }
+    var dl = null;
+    try { dl = window.claude && window.claude.use ? await window.claude.use("downloads") : null; } catch (e) { dl = null; }
+    if (!dl) dl = { save: function (o) { var u = URL.createObjectURL(new Blob([o.data], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })), a = document.createElement("a"); a.href = u; a.download = o.filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 4000); return Promise.resolve(); } };
+    var d = derived(), book = XLSX.utils.book_new();
+    function add(name, aoa, wch) {
+      var ws = XLSX.utils.aoa_to_sheet(aoa, { cellDates: true });
+      ws["!cols"] = wch.map(function (w) { return { wch: w }; });
+      XLSX.utils.book_append_sheet(book, ws, name);
+    }
+    add("ÓRDENES", [["ORDEN", "PUERTO", "PRODUCTO", "MOTONAVE", "BL", "IMPORTACIÓN", "TRANSPORTADORA", "KILOS ORDEN", "VEHÍCULOS", "OBSERVACIONES"]].concat(
+      S.ordenes.map(function (o) { return [o.orden, o.puerto, o.producto, o.motonave, o.bl, o.importacion, o.transportadora, o.kilos, o.vehiculos, o.obs]; })), [9, 26, 12, 18, 6, 14, 16, 12, 10, 40]);
+    add("CARGUES", [["FECHA", "DÍA", "VEH.", "KILOS", "TRANSPORTADORA", "PRODUCTO", "ORDEN", "MOTONAVE", "LOTE", "PUERTO", "CUMPLIMIENTO"]].concat(
+      S.cargues.slice().sort(function (a, b) { return a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : a.ord - b.ord; }).map(function (c) {
+        var o = d.ordMap.get(c.orden); return [xd(c.fecha), Lg.dayName(c.fecha), c.veh, c.kilos, c.transportadora, c.producto, c.orden, o ? o.motonave : (c.orden ? "NO REGISTRADA" : ""), c.lote, c.puerto, c.cumplimiento];
+      })), [12, 12, 6, 11, 16, 12, 8, 18, 16, 26, 36]);
+    add("DESCARGUES", [["RIP (ORDEN)", "PTM", "TIS", "PUERTO", "FECHA SALIDA", "PLACA", "TURNO", "FECHA DESCARGUE", "HORA", "PESO", "ARTÍCULO", "TRANSPORTADORA", "MOTONAVE", "BL", "REMESA", "CONDUCTOR"]].concat(
+      S.descargues.map(function (r) { return [d.rip.get(r.id), r.ptm, r.tis, r.puerto, String(r.salida || "").replace("T", " "), r.placa, r.turno, xd(r.fechaDescargue), r.hora, r.peso, r.articulo, r.transportadora, r.motonave, r.bl, r.remesa, r.conductor]; })),
+      [14, 8, 8, 26, 17, 10, 7, 14, 7, 9, 24, 30, 20, 6, 10, 32]);
+    add("ESTADO DE ORDEN", [["ORDEN", "PRODUCTO", "MOTONAVE", "TRANSPORTADORA", "CARROS PEDIDOS", "CARROS QUE LLEGARON", "KILOS QUE LLEGARON", "CARROS QUE FALTAN", "ESTADO"]].concat(
+      d.est.rows.map(function (r) { return [r.orden, r.producto, r.motonave, r.transportadora, r.pedidos, r.llegaron, r.kilos, r.faltan, r.estado]; })), [9, 12, 18, 16, 14, 18, 18, 16, 12]);
+    var L = LST(), n = Math.max(L.transportadoras.length, L.productos.length, L.puertos.length), lrows = [["KILOS POR VEHÍCULO", L.kilosPorVehiculo], [], ["TRANSPORTADORAS", "PRODUCTOS", "PUERTOS"]];
+    for (var i = 0; i < n; i++) lrows.push([L.transportadoras[i] || "", L.productos[i] || "", L.puertos[i] || ""]);
+    add("LISTAS", lrows, [24, 16, 28]);
+    var out = XLSX.write(book, { bookType: "xlsx", type: "array" });
+    try { await dl.save({ filename: "PROGRAMACION_GRANEL_" + todayIso() + ".xlsx", data: new Uint8Array(out) }); toast("Archivo listo."); }
+    catch (err) { toast(err && err.code === "declined" ? "Descarga cancelada." : "No se pudo guardar el archivo."); }
+  }
+
+  /* ---------- datos en vivo ---------- */
+  function listen(name) {
+    S.db.collection(name).onSnapshot(function (snap) {
+      S[name] = snap.docs.map(function (d) { var x = d.data(); x.id = d.id; return x; }).sort(function (a, b) { return (a.ord || 0) - (b.ord || 0); });
+      S.loaded[name] = true; S.pend[name] = !!snap.metadata.hasPendingWrites; S.ver++; checkReady(); schedule();
+    }, function () { setSync("off", "Sin conexión"); banner("No se pudo leer " + name + ". Recarga la página.", "bad"); });
+  }
+  var ready = false, readyTimer;
+  function checkReady() {
+    if (ready) return;
+    if (S.loaded.ordenes && S.loaded.cargues && S.loaded.descargues && S.loaded.listas) {
+      ready = true; clearTimeout(readyTimer); banner(""); route();
+    }
+  }
+  async function boot() {
+    buildNav();
+    window.addEventListener("hashchange", route);
+    var db = null;
+    try { db = window.claude && window.claude.use ? await window.claude.use("db") : (window.SBDB ? await window.SBDB.connect() : null); } catch (e) { db = null; }
+    if (!db) {
+      setSync("off", "Sin conexión");
+      banner("No se pudieron cargar los datos. Recarga la página o revisa que tu correo esté autorizado.", "warn");
+      return;
+    }
+    S.db = db;
+    banner("Cargando datos compartidos…");
+    readyTimer = setTimeout(function () { if (!ready) banner("Aún no se alcanzan los datos compartidos. Revisa tu conexión; seguirá intentando.", "warn"); }, 10000);
+    listen("ordenes"); listen("cargues"); listen("descargues");
+    db.doc("config/listas").onSnapshot(function (snap) {
+      S.listas = snap.exists ? snap.data() : null; S.loaded.listas = true; S.pend.listas = !!snap.metadata.hasPendingWrites; S.ver++; checkReady(); schedule();
+    }, function () { setSync("off", "Sin conexión"); });
+    setSync("live", "En vivo");
+  }
+  /* conserva la semana y los filtros si se publica una versión nueva */
+  var hot = window.claude && window.claude.hot;
+  function start(d) {
+    if (d && d.week) { S.week = d.week; if (d.fq) S.fq = d.fq; if (d.dq) S.dq = d.dq; if (d.rs) S.rs = d.rs; }
+    if (hot && hot.snapshot) hot.snapshot(function () { return { week: S.week, fq: S.fq, dq: S.dq, rs: S.rs }; });
+    boot();
+  }
+  if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
+})();
