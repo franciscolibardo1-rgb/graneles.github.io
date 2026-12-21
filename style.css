@@ -52,6 +52,11 @@ button,input,select{font:inherit;color:inherit}
 .acts a{display:block;padding:7px 12px;border-radius:6px;color:inherit;text-decoration:none;font-size:14px;opacity:.85}
 .acts a:hover{background:var(--side-hover);opacity:1}
 .lema{display:block;width:100%;max-width:206px;height:auto;margin:auto 0 0}
+/* Una versión del lema por tema: la oscura trae sus aros pensados para fondo azul marino. */
+.lema-oscuro{display:none}
+:root[data-theme="dark"] .lema-claro{display:none}
+:root[data-theme="dark"] .lema-oscuro{display:block}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .lema-claro{display:none}:root:not([data-theme="light"]) .lema-oscuro{display:block}}
 .sync{margin-top:12px;padding:0 8px;font-size:13px;display:flex;align-items:center;gap:8px}
 .dot{width:9px;height:9px;border-radius:50%;background:#8aa0bd;flex:none}
 .sync[data-s="live"] .dot{background:#4cd08a}
@@ -71,7 +76,7 @@ button,input,select{font:inherit;color:inherit}
   .acts{padding-top:8px}
   .nav a,.acts a{white-space:nowrap;padding:6px 10px;font-size:14px;border-left:0;background:var(--side-hover)}
   .nav a[aria-current="page"]{background:var(--navy);color:#fff}
-  .brand .logo,.lema{display:none}
+  .brand .logo,.lema,.lema-oscuro,:root .lema{display:none!important}
   .main{padding:16px 12px 48px}
 }
 
