@@ -580,7 +580,7 @@
   views.descargues = function (root) {
     root.appendChild(head("Descargues", "Carros recibidos. La orden (RIP) se asigna sola según puerto, motonave, BL y transportadora, por fecha de salida y respetando los vehículos de cada orden.").el);
     var f = el("div", "filters"); root.appendChild(f);
-    var fq = el("label", "field", "Buscar"), si = el("input"); si.type = "search"; si.placeholder = "Placa, conductor, motonave…"; fq.appendChild(si);
+    var fq = el("label", "field", "Buscar"), si = el("input"); si.type = "search"; si.placeholder = "Placa, cédula, conductor, motonave…"; fq.appendChild(si);
     var fe = selectField("Orden asignada", "d-estado", function () { return ["SIN ORDEN", "EXCEDE ORDEN"]; }, function () { return S.dq.estado; }, function (v) { S.dq.estado = v; grid.resetPage(); }, "Todas");
     var fu = selectField("Puerto", "d-puerto", function () { return LST().puertos; }, function () { return S.dq.puerto; }, function (v) { S.dq.puerto = v; grid.resetPage(); }, "Todos");
     var ob = el("button", "btn", "Recientes primero"); ob.type = "button";
@@ -616,19 +616,34 @@
         { key: "motonave", label: "Motonave", type: "text", w: 170 },
         { key: "bl", label: "BL", type: "text", w: 60 },
         { key: "remesa", label: "Remesa", type: "text", w: 100 },
+        { key: "cc", label: "C.C. conductor", type: "text", w: 120, cls: function (d) { return d.cc && !conductores()[d.cc] ? "bad" : ""; } },
         { key: "conductor", label: "Conductor", type: "text", w: 240 }
-      ],
+      ].concat(COND_COLS.map(function (c) {
+        /* Se leen de Conductores con la cédula del descargue: si el dato cambia allá, se ve cambiado aquí. */
+        return { key: "_c_" + c[0], label: c[1], type: "computed", w: c[2] === "date" ? 110 : 100,
+          cls: c[3] ? function (d) { return vencido((conductores()[d.cc] || {})[c[0]]) ? "bad" : ""; } : null,
+          render: function (d, node) { var v = (conductores()[d.cc] || {})[c[0]] || ""; node.textContent = c[2] === "date" ? (Lg.ddmmyyyy(v) || v) : v; } };
+      })),
       getRows: function () {
         var q = S.dq.q.trim().toLowerCase(), rip = derived().rip;
         var rows = S.descargues.filter(function (d) {
           if (S.dq.estado && rip.get(d.id) !== S.dq.estado) return false;
           if (S.dq.puerto && String(d.puerto).replace(/ /g, "").toUpperCase() !== S.dq.puerto.replace(/ /g, "").toUpperCase()) return false;
-          return !q || [d.placa, d.conductor, d.motonave, d.transportadora, d.articulo, d.bl, d.remesa, rip.get(d.id)].join(" ").toLowerCase().indexOf(q) > -1;
+          return !q || [d.placa, d.cc, d.conductor, d.motonave, d.transportadora, d.articulo, d.bl, d.remesa, rip.get(d.id)].join(" ").toLowerCase().indexOf(q) > -1;
         });
         if (S.dq.recientes) rows = rows.slice().reverse();
         return rows.map(function (d) { return { id: d.id, d: d }; });
       },
-      onEdit: function (id, key, val) { var p = {}; p[key] = val; patch("descargues", id, p); },
+      onEdit: function (id, key, val) {
+        var p = {}; p[key] = val;
+        if (key === "cc") {
+          p.cc = window.ExcelImport.cedula(val) || String(val || "").trim();
+          var c = conductores()[p.cc];
+          if (c && c.nombre) p.conductor = c.nombre;
+          else if (p.cc) toast("La cédula " + p.cc + " no está en Conductores. Cárguela desde un Excel en Conductores.");
+        }
+        patch("descargues", id, p);
+      },
       onDelete: function (id, d) { removeRow("descargues", id, d); }
     });
     return {
@@ -636,17 +651,65 @@
         if (document.activeElement !== si) si.value = S.dq.q;
         fe.sync(); fu.sync(); ob.textContent = S.dq.recientes ? "Recientes primero" : "Antiguos primero";
         var sin = 0, exc = 0; derived().rip.forEach(function (v) { if (v === "SIN ORDEN") sin++; else if (v === "EXCEDE ORDEN") exc++; });
-        info.textContent = fmtN(S.descargues.length) + " descargues · " + sin + " sin orden · " + exc + " exceden su orden";
+        info.textContent = fmtN(S.descargues.length) + " descargues · " + sin + " sin orden · " + exc + " exceden su orden" +
+          (window.SBDB && window.SBDB.faltaColumna && window.SBDB.faltaColumna("cc") ? " · Falta crear la columna cc en Supabase: la cédula no se está guardando (vea el README)." : "");
         grid.update(force);
       }
     };
   };
 
-  /* Módulo nuevo: el usuario definirá su contenido. */
+  /* ---------- conductores: se cargan desde Excel y se consultan por cédula en Descargues ---------- */
+  var COND_COLS = [
+    ["nacimiento", "Nacimiento", "date"], ["sangre", "Tipo de sangre", "text"], ["placa", "Placa", "text"],
+    ["soat", "Vto SOAT", "date", 1], ["tecno", "Vto tecnomecánica", "date", 1], ["licencia", "Vto licencia", "date", 1], ["arl", "Vto ARL", "date", 1],
+    ["marca", "Marca", "text"], ["modelo", "Modelo", "text"], ["color", "Color", "text"], ["celular", "Celular", "text"]
+  ];
+  function conductores() { return LST().conductores || {}; }
+  function vencido(v) { return /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) && v < todayIso(); }
+  function guardarConductores(obj) { return saveListas({ conductores: obj }); }
   views.conductores = function (root) {
-    root.appendChild(head("Conductores", "Módulo en preparación.").el);
-    var p = el("div", "panel"); p.appendChild(el("p", "empty", "Esta sección todavía no tiene contenido.")); root.appendChild(p);
-    return { update: function () {} };
+    root.appendChild(head("Conductores", "Cargue Excel con la columna C.C conductor (el de descargues o el mensual): los conductores se suman a esta lista y, si la cédula ya existe, se actualizan sus datos. En Descargues basta escribir la cédula. Los vencimientos ya pasados salen en rojo.").el);
+    var tools = el("div", "tools"), search = el("input", "search"), imp = el("button", "btn primary", "Agregar Excel de conductores"), fi = el("input"), cnt = el("span"), q = "";
+    search.type = "search"; search.placeholder = "Buscar cédula, nombre, placa…"; search.setAttribute("aria-label", "Buscar conductores");
+    imp.type = "button"; fi.type = "file"; fi.accept = ".xlsx,.xlsm,.xls"; fi.hidden = true;
+    tools.appendChild(search); tools.appendChild(imp); tools.appendChild(fi); tools.appendChild(el("span", "grow")); tools.appendChild(cnt); root.appendChild(tools);
+    search.addEventListener("input", function () { q = search.value.trim().toLowerCase(); grid.resetPage(); renderCurrent(); });
+    imp.addEventListener("click", function () { if (S.ro) { toast("Está en modo lectura."); return; } fi.click(); });
+    fi.addEventListener("change", function () {
+      var f = fi.files[0]; fi.value = ""; if (!f) return;
+      f.arrayBuffer().then(function (buf) {
+        var r = window.ExcelImport.parseConductores(window.XLSX, buf), obj = Object.assign({}, conductores()), nuevos = 0, act = 0;
+        r.conductores.forEach(function (c) { if (obj[c.cc]) act++; else nuevos++; obj[c.cc] = Object.assign({}, obj[c.cc] || {}, c); });
+        return guardarConductores(obj).then(function () {
+          toast(f.name + ": " + nuevos + (nuevos === 1 ? " conductor nuevo" : " conductores nuevos") + " y " + act + " actualizados" + (r.errores ? "; " + r.errores + " filas con error (#REF!) no se leyeron." : "."));
+        });
+      }).catch(function (e) { toast((e && e.message) || "No se pudo leer el Excel."); });
+    });
+    var grid = Grid({
+      host: root, pageSize: 100, maxH: "66vh", emptyText: "No hay conductores. Use Agregar Excel de conductores.",
+      cols: [{ key: "cc", label: "C.C. conductor", type: "text", w: 120 }, { key: "nombre", label: "Nombre", type: "text", upper: true, w: 240 }].concat(
+        COND_COLS.map(function (c) { return { key: c[0], label: c[1], type: c[2], w: c[2] === "date" ? 140 : 110, cls: c[3] ? function (d) { return vencido(d[c[0]]) ? "bad" : ""; } : null }; })),
+      getRows: function () {
+        var o = conductores();
+        return Object.keys(o).sort(function (a, b) { return String(o[a].nombre || "").localeCompare(String(o[b].nombre || "")); })
+          .filter(function (k) { var c = o[k]; return !q || [c.cc, c.nombre, c.placa, c.celular].join(" ").toLowerCase().indexOf(q) > -1; })
+          .map(function (k) { return { id: k, d: o[k] }; });
+      },
+      onEdit: function (id, key, val) {
+        var obj = Object.assign({}, conductores()), c = Object.assign({}, obj[id]);
+        if (key === "cc") {
+          var nc = window.ExcelImport.cedula(val); if (!nc) { toast("Escriba una cédula válida (solo números)."); renderCurrent(true); return; }
+          if (nc !== id && obj[nc]) { toast("La cédula " + nc + " ya está en la lista."); renderCurrent(true); return; }
+          delete obj[id]; c.cc = nc; obj[nc] = c;
+        } else { c[key] = val; obj[id] = c; }
+        guardarConductores(obj);
+      },
+      onDelete: function (id) {
+        var obj = Object.assign({}, conductores()), prev = obj[id]; delete obj[id]; guardarConductores(obj);
+        toast("Conductor eliminado.", "Deshacer", function () { var b = Object.assign({}, conductores()); b[id] = prev; guardarConductores(b); });
+      }
+    });
+    return { update: function (force) { if (document.activeElement !== search) search.value = q; cnt.textContent = fmtN(Object.keys(conductores()).length) + " conductores"; grid.update(force); } };
   };
 
   views.estado = function (root) {
@@ -1072,9 +1135,9 @@
       S.cargues.slice().sort(function (a, b) { return a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : a.ord - b.ord; }).map(function (c) {
         var o = d.ordMap.get(c.orden); return [xd(c.fecha), Lg.dayName(c.fecha), c.veh, c.kilos, c.transportadora, c.producto, c.orden, o ? o.motonave : (c.orden ? "NO REGISTRADA" : ""), c.lote, c.puerto, c.cumplimiento];
       })), [12, 12, 6, 11, 16, 12, 8, 18, 16, 26, 36]);
-    add("DESCARGUES", [["RIP (ORDEN)", "PTM", "TIS", "PUERTO", "FECHA SALIDA", "PLACA", "TURNO", "FECHA DESCARGUE", "HORA", "PESO", "ARTÍCULO", "TRANSPORTADORA", "MOTONAVE", "BL", "REMESA", "CONDUCTOR"]].concat(
-      S.descargues.map(function (r) { return [d.rip.get(r.id), r.ptm, r.tis, r.puerto, String(r.salida || "").replace("T", " "), r.placa, r.turno, xd(r.fechaDescargue), r.hora, r.peso, r.articulo, r.transportadora, r.motonave, r.bl, r.remesa, r.conductor]; })),
-      [14, 8, 8, 26, 17, 10, 7, 14, 7, 9, 24, 30, 20, 6, 10, 32]);
+    add("DESCARGUES", [["RIP (ORDEN)", "PTM", "TIS", "PUERTO", "FECHA SALIDA", "PLACA", "TURNO", "FECHA DESCARGUE", "HORA", "PESO", "ARTÍCULO", "TRANSPORTADORA", "MOTONAVE", "BL", "REMESA", "C.C CONDUCTOR", "CONDUCTOR"]].concat(
+      S.descargues.map(function (r) { return [d.rip.get(r.id), r.ptm, r.tis, r.puerto, String(r.salida || "").replace("T", " "), r.placa, r.turno, xd(r.fechaDescargue), r.hora, r.peso, r.articulo, r.transportadora, r.motonave, r.bl, r.remesa, r.cc, r.conductor]; })),
+      [14, 8, 8, 26, 17, 10, 7, 14, 7, 9, 24, 30, 20, 6, 10, 14, 32]);
     add("ESTADO DE ORDEN", [["ORDEN", "PRODUCTO", "MOTONAVE", "TRANSPORTADORA", "CARROS PEDIDOS", "CARROS QUE LLEGARON", "KILOS QUE LLEGARON", "CARROS QUE FALTAN", "ESTADO"]].concat(
       d.est.rows.map(function (r) { return [r.orden, r.producto, r.motonave, r.transportadora, r.pedidos, r.llegaron, r.kilos, r.faltan, r.estado]; })), [9, 12, 18, 16, 14, 18, 18, 16, 12]);
     var L = LST(), n = Math.max(L.transportadoras.length, L.productos.length, L.puertos.length), lrows = [["KILOS POR VEHÍCULO", L.kilosPorVehiculo], [], ["TRANSPORTADORAS", "PRODUCTOS", "PUERTOS"]];

@@ -87,6 +87,10 @@ Formatos reconocidos:
 
 Un carro que ya está en Descargues no se repite: se reconoce por placa + fecha de salida, o, si se registró a mano sin fecha de salida, por placa y fecha de descargue hasta 6 días después de la salida. Los carros de transportadoras que no están en LISTAS ni en sus equivalencias no pasan hasta que se agregue la equivalencia.
 
+### Conductores (panel)
+
+Lista de conductores por cédula, cargada desde cualquier Excel con la columna "C.C conductor" (las columnas se reconocen por su encabezado; las celdas con #REF! se ignoran). Si la cédula ya existe, se actualizan sus datos. En Descargues se escribe la cédula: el nombre se llena y nacimiento, tipo de sangre, placa, vencimientos, vehículo y celular se consultan del módulo. Vencimientos anteriores a hoy en rojo.
+
 ### ESTADO DE ORDEN
 
 Por orden: carros pedidos, carros que llegaron (cuántos descargues tienen ese RIP), kilos que llegaron y carros que faltan.

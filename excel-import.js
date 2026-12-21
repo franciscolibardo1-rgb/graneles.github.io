@@ -90,7 +90,7 @@
       desc.push({ ord: desc.length + 1, ptm: str(g(2)), tis: str(g(3)), puerto: clean(val(g(4))) || "", salida: normSal(salida), placa: clean(val(g(6))),
         turno: numOnly(g(7)), fechaDescargue: fdesc, hora: hora, peso: numOnly(g(10)) || 0, articulo: clean(val(g(11))) || "",
         transportadora: clean(val(g(12))) || "", motonave: clean(val(g(13))) || "", bl: empty(g(14)) ? "" : String(clean(g(14).v)),
-        remesa: str(g(15)), conductor: clean(val(g(18))) || "" });
+        remesa: str(g(15)), cc: cedula(val(g(16))), conductor: clean(val(g(18))) || "" });
     }
     if (!ordenes.length && !desc.length && !cargues.length) throw new Error("No encontré datos en el Excel. Revise que sea el archivo de programación de granel.");
     return { listas: listas, ordenes: ordenes, cargues: cargues, descargues: desc };
@@ -134,6 +134,62 @@
       }
     }
     throw new Error("No reconozco el formato de este reporte. Envíe una copia al encargado del panel para agregarlo.");
+  }
+
+  /* Cédula: solo dígitos; "1.000.000.002" o 1000000002 -> "1000000002". */
+  function cedula(v) { var d = String(v == null ? "" : v).replace(/\.0+$/, "").replace(/\D/g, ""); return d.length >= 5 ? d : ""; }
+
+  /* Datos de conductores desde cualquier hoja con la columna "C.C conductor" (descargues de la semana o Excel mensual).
+     Las columnas se reconocen por el nombre del encabezado; las celdas con error (#REF!) se ignoran. */
+  var CAMPOS_COND = [
+    ["cc", /^C\.?\s*C\.?\s*CONDUCTOR/], ["nombre", /NOMBRE DEL CONDUCTOR/], ["nacimiento", /NACIMIENTO/], ["sangre", /SANGRE/],
+    ["placa", /^PLACA$/], ["soat", /SOAT/], ["tecno", /TECNOMEC/], ["licencia", /LICENCIA/], ["arl", /ARL/],
+    ["marca", /MARCA/], ["modelo", /MODELO/], ["color", /^COLOR$/], ["celular", /CELULAR/]
+  ];
+  var FECHAS_COND = { nacimiento: 1, soat: 1, tecno: 1, licencia: 1, arl: 1 };
+  function parseConductores(XLSX, buf) {
+    var wb = XLSX.read(buf, { type: "array" }), out = {}, filas = 0, errores = 0;
+    function u(v) { return String(v == null ? "" : v).replace(/\s+/g, " ").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
+    function fecha(x) {
+      if (!x || x.t === "e") return "";
+      if (x.t === "n") return x.v > 10000 && x.v < 80000 ? ymd(x.v) : String(x.v);
+      var m = /^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})/.exec(String(x.v).trim());
+      return m ? m[3] + "-" + pad(+m[2]) + "-" + pad(+m[1]) : String(x.v).trim();
+    }
+    wb.SheetNames.forEach(function (name) {
+      var ws = wb.Sheets[name]; if (!ws || !ws["!ref"]) return;
+      var rng = XLSX.utils.decode_range(ws["!ref"]), last = Math.min(rng.e.r, 20000), lastC = Math.min(rng.e.c, 60);
+      function cell(r, c) { return ws[XLSX.utils.encode_cell({ r: r, c: c })]; }
+      for (var h = 0; h <= Math.min(last, 20); h++) {
+        var col = {};
+        for (var c = 0; c <= lastC; c++) {
+          var t = u((cell(h, c) || {}).v);
+          if (!t) continue;
+          CAMPOS_COND.forEach(function (f) { if (f[1].test(t) && col[f[0]] == null) col[f[0]] = c; });
+          /* "Fecha vto licencia" y "Fecha vencimiento licencia" pueden venir las dos: se lee la que tenga dato. */
+          if (/LICENCIA/.test(t) && col.licencia !== c) col.licencia2 = c;
+        }
+        if (col.cc == null) continue;
+        for (var r = h + 1; r <= last; r++) {
+          var xc = cell(r, col.cc); if (!xc) continue;
+          if (xc.t === "e") { errores++; continue; }
+          var cc = cedula(xc.v); if (!cc) continue;
+          filas++;
+          var d = out[cc] || (out[cc] = { cc: cc });
+          CAMPOS_COND.forEach(function (f) {
+            var k = f[0]; if (k === "cc" || col[k] == null) return;
+            var x = cell(r, col[k]); if (k === "licencia" && (!x || x.v == null || x.v === "") && col.licencia2 != null) x = cell(r, col.licencia2);
+            if (!x || x.t === "e" || x.v == null || String(x.v).trim() === "") return;
+            d[k] = FECHAS_COND[k] ? fecha(x) : (k === "celular" ? String(x.v).replace(/\.0+$/, "").trim() : String(x.v).trim());
+          });
+        }
+        break;
+      }
+    });
+    var lista = Object.keys(out).map(function (k) { return out[k]; });
+    if (!lista.length) throw new Error(errores ? "Las celdas de cédula de este Excel tienen errores (#REF!): son fórmulas que apuntan a otro archivo. Copie y pegue como valores y cárguelo de nuevo."
+      : "No encontré la columna \"C.C conductor\" con cédulas en este Excel.");
+    return { conductores: lista, filas: filas, errores: errores };
   }
 
   function normSal(x) {
@@ -180,6 +236,6 @@
   }
   function pad3(n) { return String(n).padStart(3, "0"); }
 
-  var api = { parse: parse, plan: plan, normSal: normSal, parseReporte: parseReporte };
+  var api = { parse: parse, plan: plan, normSal: normSal, parseReporte: parseReporte, parseConductores: parseConductores, cedula: cedula };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.ExcelImport = api;
 })(typeof window !== "undefined" ? window : this);

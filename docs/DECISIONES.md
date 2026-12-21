@@ -30,9 +30,11 @@ Hay cargues de diciembre con órdenes que no están en ÓRDENES (3209 a 3225) y 
 
 Las columnas J y K de ÓRDENES se llenan a mano con carros que llegaron y faltan, y el importador las junta como texto en observaciones. El cálculo automático de ESTADO DE ORDEN ya da esos valores. **Decidir:** ¿se dejan de llenar a mano?
 
-## 7. Datos personales de conductores
+## 7. Datos personales de conductores (decidido el 21/12/2026)
 
-La hoja de descargues trae cédula, fecha de nacimiento, tipo de sangre, celular y vencimientos de documentos del conductor. El panel solo guarda el nombre. **Decidir:** qué datos del conductor necesita el panel, con qué finalidad y por cuánto tiempo (Ley 1581 de 2012).
+**Decisión del usuario:** el módulo Conductores guarda todas las columnas que traen los Excel de descargues: cédula, nombre, fecha de nacimiento, tipo de sangre, placa, vencimientos de SOAT, tecnomecánica, licencia y ARL, marca, modelo, color y celular. En Descargues cada carro guarda la cédula y el nombre; los demás datos se consultan del módulo.
+
+Pendiente del negocio (Ley 1581 de 2012): fecha de nacimiento y tipo de sangre son datos sensibles (el tipo de sangre es dato de salud). Italcol debe tener la autorización expresa de cada conductor, definir la finalidad (por ejemplo, requisitos de ingreso a planta) y el plazo tras el cual se borran o anonimizan. Solo los correos autorizados en `granel_usuarios` pueden leerlos.
 
 ## 8. Facturación Carjex y Solicitud de Ventas
 
