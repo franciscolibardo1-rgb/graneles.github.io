@@ -1,5 +1,7 @@
 # Programación de granel
 
+> **Rama `no-oficial`: modo local.** Esta versión no se conecta a Supabase: guarda todo en el navegador donde se abre (`localdb.js`), sin inicio de sesión. Empieza vacía; cargue el Excel mensual con **Agregar Excel** y los conductores en **Conductores**. "Borrar datos locales" la deja vacía otra vez. Los datos de un navegador no se ven en otro ni en el panel oficial.
+
 Panel web para la programación de cargues y descargues de granel: órdenes, cargues, descargues, estado de orden y resumen mensual.
 
 ## Cómo funciona

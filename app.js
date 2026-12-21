@@ -93,7 +93,7 @@
     var saving = Object.keys(S.pend).some(function (k) { return S.pend[k]; });
     if (S.ro) setSync("off", "Solo lectura");
     else if (saving) setSync("saving", "Guardando");
-    else setSync("live", "En vivo");
+    else setSync("live", window.SBDB && window.SBDB.local ? "Modo local: solo en este navegador" : "En vivo");
   }
 
   /* ---------- escritura ---------- */
@@ -911,7 +911,7 @@
       im.addEventListener("click", function (e) { e.preventDefault(); if (S.ro) { toast("Está en modo lectura."); return; } fi.click(); });
       fi.addEventListener("change", function () { var f = fi.files[0]; fi.value = ""; if (f) agregarExcel(f); });
       acts.appendChild(im); document.body.appendChild(fi);
-      var so = el("a", null, "Cerrar sesión"); so.href = "#"; so.addEventListener("click", function (e) { e.preventDefault(); window.SBDB.signOut(); }); acts.appendChild(so); }
+      var so = el("a", null, window.SBDB.local ? "Borrar datos locales" : "Cerrar sesión"); so.href = "#"; so.addEventListener("click", function (e) { e.preventDefault(); window.SBDB.signOut(); }); acts.appendChild(so); }
   }
 
   /* ---------- agregar un Excel nuevo (reemplaza todo y mantiene las órdenes que siguen abiertas) ---------- */
