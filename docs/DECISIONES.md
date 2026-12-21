@@ -43,3 +43,11 @@ Son hojas nuevas que el panel no maneja. Las tarifas están escritas a mano y al
 ## 9. Kilos que no cuadran con los vehículos
 
 El 02/12/2026, la orden 3141 (OKENDO) tiene 4 vehículos y 105.000 kg; con 35.000 kg por vehículo serían 140.000. **Confirmar** cuál de los dos datos es el correcto.
+
+## 10. Pedidos del cliente para la fase 2 (abiertos, 21/12/2026)
+
+Las preguntas completas están en `docs/plans/plan-fase2.md`. En resumen, falta definir:
+
+- Vehículos: si la placa del descargue es siempre la del cabezote, y si un SOAT o una tecnomecánica vencidos solo avisan o también impiden registrar.
+- Participación semanal por transportadora: si se mide en vehículos o kilos, si la meta es general o por producto o puerto, el margen para avisar, y si se compara contra Cargues o contra Descargues.
+- Facturación Carjex: cómo se sabe qué carros se ensacaron, si las tarifas actuales están vigentes, de dónde salen los códigos de ítem y cada cuánto se factura.
