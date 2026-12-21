@@ -108,6 +108,7 @@
       if (typeof o.orden !== "number") return;
       var ped = Number(o.vehiculos) || 0, lleg = cnt.get(o.orden) || 0;
       var estado = /ANUL/i.test(o.obs || "") ? "ANULADA"
+        : /CERRAD/i.test(o.obs || "") ? "CERRADA"
         : (ped > 0 && lleg > ped) ? "EXCEDIDA"
         : (ped > 0 && lleg >= ped) ? "COMPLETA"
         : lleg > 0 ? "EN PROCESO" : "PENDIENTE";
@@ -119,7 +120,7 @@
     function c(e) { return rows.filter(function (r) { return r.estado === e; }).length; }
     return {
       rows: rows,
-      total: rows.length, completas: c("COMPLETA"), excedidas: c("EXCEDIDA"), enProceso: c("EN PROCESO"), pendientes: c("PENDIENTE"), anuladas: c("ANULADA"),
+      total: rows.length, completas: c("COMPLETA"), excedidas: c("EXCEDIDA"), enProceso: c("EN PROCESO"), pendientes: c("PENDIENTE"), anuladas: c("ANULADA"), cerradas: c("CERRADA"),
       avance: sumP === 0 ? 0 : sumL / sumP
     };
   }

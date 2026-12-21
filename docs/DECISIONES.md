@@ -2,19 +2,9 @@
 
 Puntos que dependen del negocio. No se resuelven en código hasta que alguien con autoridad decida. Salen de la revisión del Excel de diciembre de 2026 (`PROGRAMACION_GRANEL_DICIEMBRE_2026_4.xlsx`).
 
-## 1. Estados de orden forzados a mano
+## 1. Estados de orden forzados a mano (decidido el 21/12/2026)
 
-En ESTADO DE ORDEN se escribió "COMPLETA" encima de la fórmula en 8 filas, y en una se escribió el número de carros. El panel recalcula y muestra otro estado:
-
-| Orden | Pedidos | Llegaron (cálculo) | Excel | Panel |
-|---|---|---|---|---|
-| 3119 | 53 | 45 | COMPLETA | EN PROCESO |
-| 3157 | 1 | 0 | COMPLETA | PENDIENTE |
-| 3159 (3 filas) | 1 c/u | 3 | COMPLETA | EXCEDIDA |
-| 3162 | 2 | 0 | COMPLETA | PENDIENTE |
-| 3203 | 3 | 2 (Excel dice 3) | COMPLETA | EN PROCESO |
-
-**Decidir:** ¿una orden se puede cerrar a mano aunque falten carros (saldo que no se va a mover)? Si sí, hace falta un estado o marca de "cerrada" en el panel. Si no, el Excel está ocultando órdenes abiertas, y al cambiar de mes el panel arrastraría 3119, 3157, 3162 y 3203.
+**Decisión:** una orden se puede cerrar a mano aunque falten carros. En el panel se escribe CERRADA en las observaciones de la orden y queda en estado CERRADA, que cuenta como completa y no se arrastra al mes siguiente. Al importar el Excel, las filas de ESTADO DE ORDEN con "COMPLETA" escrito encima de la fórmula entran como CERRADA (en diciembre: 3119, 3155, 3157, 3159, 3162 y 3203).
 
 ## 2. Orden 3159 repetida
 

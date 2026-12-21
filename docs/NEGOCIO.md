@@ -29,7 +29,7 @@ Un vehículo equivale a **35.000 kg** (parámetro en LISTAS!B5).
 Una fila por orden: número, puerto, producto, motonave, BL, importación (código `VGRG…`, o SALDOS, DEVOLUCION, PRESTAMO), transportadora, kilos y vehículos.
 
 - Vehículos = `ROUNDUP(kilos / 35.000)`.
-- Una orden con "ANUL" en observaciones queda ANULADA.
+- Una orden con "ANUL" en observaciones queda ANULADA; con "CERRADA", queda cerrada a mano.
 - Las columnas J y K se usan a mano como "llegaron" y "faltan" (J + K = vehículos pedidos), y L como comentario. El encabezado solo dice OBSERVACIONES.
 
 ### PROGRAMACION DE CARGUES
@@ -58,6 +58,7 @@ Por orden: carros pedidos, carros que llegaron (cuántos descargues tienen ese R
 | Estado | Regla |
 |---|---|
 | ANULADA | "ANUL" en observaciones |
+| CERRADA | "CERRADA" en observaciones: cierre a mano aunque falten carros |
 | EXCEDIDA | llegaron > pedidos |
 | COMPLETA | llegaron = pedidos |
 | EN PROCESO | llegó al menos uno |
@@ -82,4 +83,4 @@ Tablero con órdenes registradas, órdenes completas, vehículos programados en 
 
 ## Cierre de mes
 
-Al cargar el Excel de un mes nuevo, el panel reemplaza todo pero conserva las órdenes del mes anterior que siguen PENDIENTE o EN PROCESO y no vienen en el Excel nuevo, con sus descargues, y les agrega "ARRASTRADA DEL MES ANTERIOR" en observaciones. Antes descarga una copia en Excel de lo que había.
+Al cargar el Excel de un mes nuevo, el panel reemplaza todo pero conserva las órdenes del mes anterior que siguen PENDIENTE o EN PROCESO y no vienen en el Excel nuevo, con sus descargues, y les agrega "ARRASTRADA DEL MES ANTERIOR" en observaciones. Las órdenes cerradas a mano no se arrastran. Antes descarga una copia en Excel de lo que había.

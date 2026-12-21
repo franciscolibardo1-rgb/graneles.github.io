@@ -361,7 +361,7 @@
       update: function () {
         var d = derived(), est = d.est, t = todayIso(), pre = t.slice(0, 7);
         tileEls.ord.textContent = fmtN(est.total);
-        tileEls.comp.textContent = fmtN(est.completas);
+        tileEls.comp.textContent = fmtN(est.completas + est.cerradas);
         tileEls.veh.textContent = fmtN(S.cargues.reduce(function (a, c) { return a + (c.fecha.slice(0, 7) === pre ? (Number(c.veh) || 0) : 0); }, 0));
         tileEls.av.textContent = Math.round(est.avance * 100) + "%";
         var items = [];
@@ -598,19 +598,19 @@
   };
 
   views.estado = function (root) {
-    root.appendChild(head("Estado de órdenes", "Se llena solo con Órdenes y Descargues. Aquí no se escribe.").el);
+    root.appendChild(head("Estado de órdenes", "Se llena solo con Órdenes y Descargues. Para cerrar una orden aunque falten carros, escriba CERRADA en sus observaciones en Órdenes.").el);
     var tiles = el("div", "tiles"), te = {};
     [["tot", "Órdenes"], ["comp", "Completas"], ["proc", "En proceso"], ["pend", "Pendientes"], ["av", "Avance general"]].forEach(function (t) {
       var d = el("div", "tile"); d.appendChild(el("span", null, t[1])); te[t[0]] = el("b", null, "0"); d.appendChild(te[t[0]]); tiles.appendChild(d);
     });
     root.appendChild(tiles);
     var chips = el("div", "chips"), chipEls = {};
-    ["TODOS", "PENDIENTE", "EN PROCESO", "COMPLETA", "EXCEDIDA", "ANULADA"].forEach(function (n) {
+    ["TODOS", "PENDIENTE", "EN PROCESO", "COMPLETA", "EXCEDIDA", "CERRADA", "ANULADA"].forEach(function (n) {
       var b = el("button", "chip", n === "TODOS" ? "Todas" : n.charAt(0) + n.slice(1).toLowerCase()); b.type = "button";
       b.addEventListener("click", function () { S.eq = n; renderCurrent(); }); chips.appendChild(b); chipEls[n] = b;
     });
     root.appendChild(chips);
-    var kind = { "COMPLETA": "good", "EXCEDIDA": "warn", "EN PROCESO": "info", "PENDIENTE": "gray", "ANULADA": "bad" };
+    var kind = { "COMPLETA": "good", "EXCEDIDA": "warn", "CERRADA": "good", "EN PROCESO": "info", "PENDIENTE": "gray", "ANULADA": "bad" };
     var rt = ReadTable([
       { label: "Orden", get: function (r) { return String(r.orden); } },
       { label: "Producto", get: function (r) { return r.producto; } },
@@ -630,7 +630,7 @@
     return {
       update: function () {
         var est = derived().est;
-        te.tot.textContent = fmtN(est.total); te.comp.textContent = fmtN(est.completas + est.excedidas); te.proc.textContent = fmtN(est.enProceso);
+        te.tot.textContent = fmtN(est.total); te.comp.textContent = fmtN(est.completas + est.excedidas + est.cerradas); te.proc.textContent = fmtN(est.enProceso);
         te.pend.textContent = fmtN(est.pendientes); te.av.textContent = Math.round(est.avance * 100) + "%";
         Object.keys(chipEls).forEach(function (k) { chipEls[k].setAttribute("aria-pressed", S.eq === k ? "true" : "false"); });
         rt.update(est.rows.filter(function (r) { return S.eq === "TODOS" || r.estado === S.eq; }));
