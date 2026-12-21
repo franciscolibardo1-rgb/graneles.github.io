@@ -17,7 +17,8 @@
       if (ok.indexOf(k) < 0) return;
       var v = data[k];
       if (v === undefined) return;
-      if (v === "" && (k === "fecha" || k === "salida" || k === "fechaDescargue")) v = null;
+      if (k === "fecha" || k === "fechaDescargue") { if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) v = null; }
+      if (k === "salida") { if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v)) v = null; }
       row[DB_NAME[k] || k] = v;
     });
     return row;
@@ -29,6 +30,7 @@
       var v = r[k]; if (v === null || v === undefined) return;
       var n = APP_NAME[k] || k;
       if (n === "salida" && typeof v === "string") v = v.slice(0, 16);
+      if (n === "orden" && typeof v === "string" && v.trim() !== "" && !isNaN(v)) v = Number(v);
       d[n] = v;
     });
     return d;
@@ -144,6 +146,24 @@
   }
 
   window.SBDB = {
+    replaceAll: async function (obj) {
+      var n = 0;
+      for (var coll in TABLE) {
+        var docs = obj[coll] || [], keep = new Set(docs.map(function (d) { return d.id; }));
+        for (var i = 0; i < docs.length; i += 200) {
+          var rows = docs.slice(i, i + 200).map(function (d) { return Object.assign({ id: d.id }, toRow(coll, d)); });
+          var r = await sb.from(TABLE[coll]).upsert(rows); if (r.error) fail(r.error);
+          n += rows.length;
+        }
+        var sobran = Array.from((cache[coll] || new Map()).keys()).filter(function (id) { return !keep.has(id); });
+        for (var j = 0; j < sobran.length; j += 100) {
+          var del = await sb.from(TABLE[coll]).delete().in("id", sobran.slice(j, j + 100)); if (del.error) fail(del.error);
+        }
+        await loadAll(coll); emit(coll);
+      }
+      await writeListas(obj.listas, "set");
+      return n;
+    },
     importAll: async function (obj) {
       var n = 0;
       for (var coll in TABLE) {

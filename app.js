@@ -781,18 +781,56 @@
     var ex = el("a", null, "Descargar Excel"); ex.href = "#"; ex.style.marginTop = "10px"; ex.style.border = "1px solid rgba(255,255,255,.3)";
     ex.addEventListener("click", function (e) { e.preventDefault(); exportXlsx(); }); nav.appendChild(ex);
     if (window.SBDB && !(window.claude && window.claude.use)) {
-      var im = el("a", null, "Importar respaldo"); im.href = "#"; im.style.border = "1px solid rgba(255,255,255,.3)"; im.style.marginTop = "6px";
-      var fi = document.createElement("input"); fi.type = "file"; fi.accept = ".json"; fi.hidden = true;
-      im.addEventListener("click", function (e) { e.preventDefault(); fi.click(); });
-      fi.addEventListener("change", function () {
-        var f = fi.files[0]; if (!f) return;
-        if (!confirm("Esto carga el respaldo y reemplaza las filas con el mismo identificador. ¿Continuar?")) { fi.value = ""; return; }
-        f.text().then(function (t) { return window.SBDB.importAll(JSON.parse(t)); })
-          .then(function (n) { toast("Respaldo cargado: " + n + " registros."); })
-          .catch(function () { toast("No se pudo cargar el respaldo."); }); fi.value = "";
-      });
+      var im = el("a", null, "Agregar Excel"); im.href = "#"; im.style.border = "1px solid rgba(255,255,255,.3)"; im.style.marginTop = "6px";
+      var fi = document.createElement("input"); fi.type = "file"; fi.accept = ".xlsx,.xlsm,.xls"; fi.hidden = true;
+      im.addEventListener("click", function (e) { e.preventDefault(); if (S.ro) { toast("Estás en modo lectura."); return; } fi.click(); });
+      fi.addEventListener("change", function () { var f = fi.files[0]; fi.value = ""; if (f) agregarExcel(f); });
       nav.appendChild(im); document.body.appendChild(fi);
       var so = el("a", null, "Cerrar sesión"); so.href = "#"; so.style.border = "1px solid rgba(255,255,255,.3)"; so.style.marginTop = "6px"; so.addEventListener("click", function (e) { e.preventDefault(); window.SBDB.signOut(); }); nav.appendChild(so); }
+  }
+
+  /* ---------- agregar un Excel nuevo (reemplaza todo y mantiene las órdenes que siguen abiertas) ---------- */
+  function agregarExcel(file) {
+    if (!window.XLSX || !window.ExcelImport) { toast("No cargó la librería de Excel. Recarga la página."); return; }
+    toast("Leyendo " + file.name + "…");
+    file.arrayBuffer().then(function (buf) {
+      var parsed = window.ExcelImport.parse(window.XLSX, buf);
+      var plan = window.ExcelImport.plan(Lg, { ordenes: S.ordenes, cargues: S.cargues, descargues: S.descargues, listas: LST() }, parsed);
+      dialogoImportar(file.name, plan);
+    }).catch(function (e) { toast((e && e.message) || "No se pudo leer el Excel."); });
+  }
+  function dialogoImportar(nombre, plan) {
+    var ov = el("div"); ov.style.cssText = "position:fixed;inset:0;z-index:60;background:rgba(15,25,45,.55);display:flex;align-items:center;justify-content:center;padding:16px";
+    var box = el("div"); box.style.cssText = "background:#fff;color:#1F3864;border-radius:12px;max-width:640px;width:100%;max-height:90vh;overflow:auto;padding:22px;font-family:Barlow,system-ui,sans-serif";
+    function p(t, b) { var x = el("p", null, t); x.style.cssText = "margin:0 0 10px;font-size:14px;line-height:1.45" + (b ? ";font-weight:600" : ""); box.appendChild(x); return x; }
+    var h = el("h2", null, "Agregar Excel: " + nombre); h.style.cssText = "margin:0 0 12px;font-size:20px"; box.appendChild(h);
+    p("Se van a reemplazar TODAS las tablas con la información del Excel.");
+    var t = el("table"); t.style.cssText = "border-collapse:collapse;font-size:13px;margin:0 0 12px;width:100%";
+    [["", "Ahora en el panel", "Quedará"], ["Órdenes", plan.antes.ordenes, plan.despues.ordenes], ["Cargues", plan.antes.cargues, plan.despues.cargues], ["Descargues", plan.antes.descargues, plan.despues.descargues]].forEach(function (r, i) {
+      var tr = el("tr"); r.forEach(function (c) { var td = el(i ? "td" : "th", null, String(c)); td.style.cssText = "border:1px solid #DDEBF7;padding:5px 8px;text-align:left"; tr.appendChild(td); }); t.appendChild(tr);
+    });
+    box.appendChild(t);
+    p("Del Excel entran " + plan.nuevasOrdenes + " órdenes y " + plan.nuevosDescargues + " descargues.");
+    if (plan.carry.length) {
+      p("Se mantienen " + plan.carry.length + " órdenes del mes anterior que siguen abiertas (con " + plan.carryDescargues + " descargues ya recibidos), porque no vienen en el Excel nuevo:", true);
+      var ul = el("ul"); ul.style.cssText = "margin:0 0 12px;padding-left:20px;font-size:13px";
+      plan.carry.forEach(function (c) { ul.appendChild(el("li", null, "Orden " + c.orden + " · " + (c.motonave || "") + " · " + (c.transportadora || "") + " — llegaron " + c.llegaron + " de " + c.pedidos + ", faltan " + c.faltan + " (" + c.estado.toLowerCase() + ")")); });
+      box.appendChild(ul);
+    } else p("No hay órdenes abiertas que arrastrar: todas las pendientes ya vienen en el Excel o están completas.");
+    p("Antes de reemplazar se descarga una copia en Excel de lo que hay ahora.");
+    var row = el("div"); row.style.cssText = "display:flex;gap:10px;justify-content:flex-end;margin-top:14px";
+    function btn(txt, bg, fg) { var b = el("button", null, txt); b.style.cssText = "padding:10px 16px;border-radius:8px;border:1px solid #2E75B6;font-size:14px;font-weight:600;cursor:pointer;background:" + bg + ";color:" + fg; row.appendChild(b); return b; }
+    var no = btn("Cancelar", "#fff", "#2E75B6"), si = btn("Reemplazar todo", "#2E75B6", "#fff");
+    no.addEventListener("click", function () { ov.remove(); });
+    si.addEventListener("click", async function () {
+      si.disabled = no.disabled = true; si.textContent = "Cargando…";
+      try {
+        try { await exportXlsx(); } catch (e) {}
+        var n = await window.SBDB.replaceAll(plan.result);
+        ov.remove(); S.ver++; schedule(); toast("Listo: se cargaron " + n + " registros.");
+      } catch (e) { ov.remove(); toast("No se pudo cargar el Excel. Se descargó una copia de lo anterior; revisa tu conexión e inténtalo de nuevo."); }
+    });
+    box.appendChild(row); ov.appendChild(box); document.body.appendChild(ov);
   }
 
   /* ---------- exportar a Excel ---------- */
