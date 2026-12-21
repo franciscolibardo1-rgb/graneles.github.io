@@ -115,6 +115,8 @@ button,input,select{font:inherit;color:inherit}
 table{border-collapse:separate;border-spacing:0;width:100%;font-size:14px}
 th{position:sticky;top:0;z-index:2;background:var(--navy);color:#fff;font:600 12px var(--body);text-transform:uppercase;letter-spacing:.03em;text-align:left;padding:9px 8px;white-space:nowrap;border-right:1px solid rgba(255,255,255,.15)}
 th.r,td.r{text-align:right}
+.rz{position:absolute;top:0;right:-4px;width:9px;height:100%;cursor:col-resize;touch-action:none;z-index:3}
+.rz:hover,.rz:active{background:rgba(255,255,255,.4)}
 td{border-bottom:1px solid var(--line);border-right:1px solid var(--line);padding:0;vertical-align:middle}
 td.x,th.x{width:34px;min-width:34px;text-align:center}
 td.ro{padding:6px 8px;white-space:nowrap}

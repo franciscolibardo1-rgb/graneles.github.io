@@ -174,14 +174,41 @@
   }
 
   /* ---------- tabla editable ---------- */
+  var GRIDS = {};
   function Grid(o) {
     var wrap = el("div", "tablewrap");
     if (o.maxH) wrap.style.maxHeight = o.maxH;
     var table = el("table", "grid"), thead = el("thead"), trh = el("tr"), tbody = el("tbody");
-    var colBy = {};
+    var colBy = {}, ths = {}, ancho = {};
+    /* Ancho de cada columna: el que el usuario dejó arrastrando el borde del encabezado (se recuerda por tabla) o el de fábrica. */
+    function anchoDe(c) { return ancho[c.key] || c.w; }
+    function ponerAncho(key, w) {
+      var c = colBy[key], px = w ? w + "px" : "";
+      ths[key].style.minWidth = ths[key].style.width = px || (c.w ? c.w + "px" : "");
+      map.forEach(function (e) { var td = e.cells[key].td; td.style.minWidth = td.style.width = px || (c.w ? c.w + "px" : ""); });
+    }
+    function guardarAncho(key, w) {
+      if (w) ancho[key] = w; else delete ancho[key];
+      try { localStorage.setItem("anchos:" + o.id, JSON.stringify(ancho)); } catch (e) {}
+      (GRIDS[o.id] || []).forEach(function (g) { g(key, w); });
+    }
+    try { ancho = JSON.parse(localStorage.getItem("anchos:" + o.id) || "{}") || {}; } catch (e) { ancho = {}; }
+    (GRIDS[o.id] = GRIDS[o.id] || []).push(function (key, w) { if (w) ancho[key] = w; else delete ancho[key]; ponerAncho(key, w); });
     o.cols.forEach(function (c) {
       colBy[c.key] = c;
-      var th = el("th", c.type === "num" ? "r" : "", c.label); if (c.w) th.style.minWidth = c.w + "px"; trh.appendChild(th);
+      var th = el("th", c.type === "num" ? "r" : "", c.label), rz = el("span", "rz");
+      th.title = c.label; ths[c.key] = th;
+      if (anchoDe(c)) th.style.minWidth = th.style.width = anchoDe(c) + "px";
+      rz.title = "Arrastre para cambiar el ancho; doble clic para volver al original";
+      rz.addEventListener("pointerdown", function (ev) {
+        ev.preventDefault(); rz.setPointerCapture(ev.pointerId);
+        var x0 = ev.clientX, w0 = th.offsetWidth, w = w0;
+        function mover(e) { w = Math.max(60, Math.round(w0 + e.clientX - x0)); ponerAncho(c.key, w); }
+        function soltar() { rz.removeEventListener("pointermove", mover); rz.removeEventListener("pointerup", soltar); if (w !== w0) guardarAncho(c.key, w); }
+        rz.addEventListener("pointermove", mover); rz.addEventListener("pointerup", soltar);
+      });
+      rz.addEventListener("dblclick", function () { guardarAncho(c.key, 0); });
+      th.appendChild(rz); trh.appendChild(th);
     });
     if (o.onDelete) trh.appendChild(el("th", "x", ""));
     thead.appendChild(trh); table.appendChild(thead); table.appendChild(tbody); wrap.appendChild(table);
@@ -194,7 +221,7 @@
     function disp(c, v) {
       if (v == null) return "";
       if (c.type === "num") return v === "" ? "" : fmtN(v, 6);
-      return String(v);
+      return c.show ? c.show(String(v)) : String(v);
     }
     function build(id) {
       var tr = el("tr"); tr.dataset.id = id; var cells = {};
@@ -211,7 +238,7 @@
           node.autocomplete = "off"; node.spellcheck = false;
         }
         node.setAttribute("aria-label", c.label);
-        if (c.w) td.style.minWidth = c.w + "px";
+        if (anchoDe(c)) td.style.minWidth = td.style.width = anchoDe(c) + "px";
         td.appendChild(node); tr.appendChild(td); cells[c.key] = { td: td, node: node, sig: "" };
       });
       if (o.onDelete) {
@@ -241,9 +268,10 @@
         } else if (force || document.activeElement !== node || node.value === node._shown) {
           /* Con el cursor encima solo se respeta lo que el usuario está escribiendo; si no ha escrito, se muestra el dato nuevo
              (el lote que llena la orden, los kilos al cambiar los vehículos). Una cifra en edición va sin puntos de miles. */
-          var raw = d[c.key], ed = document.activeElement === node && c.type === "num";
-          node.value = node._shown = ed ? (raw == null || raw === "" ? "" : String(raw).replace(".", ",")) : disp(c, raw);
+          var raw = d[c.key], ed = document.activeElement === node && (c.type === "num" || c.show);
+          node.value = node._shown = ed ? (raw == null || raw === "" ? "" : c.type === "num" ? String(raw).replace(".", ",") : String(raw)) : disp(c, raw);
         }
+        if (c.type === "text" || c.type === "select") node.title = c.type === "select" ? (node.selectedOptions[0] || {}).text || "" : (d[c.key] == null ? "" : String(d[c.key]));
         cell.td.className = cls;
       });
     }
@@ -294,12 +322,14 @@
       o.onEdit(x.id, x.c.key, v, x.d);
     });
     tbody.addEventListener("focusin", function (ev) {
-      var x = cellOf(ev); if (!x || !x.d || x.c.type !== "num") return;
-      var v = x.d[x.c.key]; x.node.value = x.node._shown = (v == null || v === "") ? "" : String(v).replace(".", ",");
+      var x = cellOf(ev); if (!x || !x.d || (x.c.type !== "num" && !x.c.show)) return;
+      var v = x.d[x.c.key]; x.node.value = x.node._shown = (v == null || v === "") ? "" : x.c.type === "num" ? String(v).replace(".", ",") : String(v);
       x.node.select();
     });
     tbody.addEventListener("focusout", function (ev) {
-      var x = cellOf(ev); if (!x || !x.d || x.c.type !== "num") return;
+      var x = cellOf(ev); if (!x || !x.d) return;
+      if (x.c.show) { x.node.value = x.node._shown = disp(x.c, x.node.value); return; }
+      if (x.c.type !== "num") return;
       var n = Lg.parseNum(x.node.value); if (typeof n === "number") x.node.value = fmtN(n, 6);
     });
     tbody.addEventListener("keydown", function (ev) {
@@ -439,7 +469,7 @@
       add.type = "button"; hd.appendChild(h3); hd.appendChild(add); hd.appendChild(tot); sec.appendChild(hd); root.appendChild(sec);
       function iso() { return Lg.addDays(S.week, k); }
       var grid = Grid({
-        host: sec, emptyText: "Sin cargues este día. Use + Fila para agregar uno.",
+        id: "cargues", host: sec, emptyText: "Sin cargues este día. Use + Fila para agregar uno.",
         cols: [
           { key: "veh", label: "Veh.", type: "num", w: 64 },
           { key: "kilos", label: "Kilos", type: "num", w: 100 },
@@ -544,7 +574,7 @@
       toast("Fila nueva al final de la tabla.");
     });
     var grid = Grid({
-      host: root, pageSize: 100, maxH: "66vh", emptyText: "No hay órdenes que coincidan.",
+      id: "ordenes", host: root, pageSize: 100, maxH: "66vh", emptyText: "No hay órdenes que coincidan.",
       cols: [
         { key: "orden", label: "Orden", type: "orden", w: 80 },
         { key: "puerto", label: "Puerto", type: "select", opts: function () { return LST().puertos; }, w: 240 },
@@ -595,7 +625,7 @@
     });
     var info = el("div", "help"); root.appendChild(info);
     var grid = Grid({
-      host: root, pageSize: 80, maxH: "64vh", emptyText: "No hay descargues que coincidan.",
+      id: "descargues", host: root, pageSize: 80, maxH: "64vh", emptyText: "No hay descargues que coincidan.",
       cols: [
         { key: "_rip", label: "Orden (RIP)", type: "computed", w: 120, render: function (d, node) {
             var v = derived().rip.get(d.id); node.textContent = "";
@@ -612,7 +642,7 @@
         { key: "hora", label: "Hora", type: "time", w: 100 },
         { key: "peso", label: "Peso", type: "num", w: 90 },
         { key: "articulo", label: "Artículo", type: "text", w: 190 },
-        { key: "transportadora", label: "Transportadora", type: "text", list: "dl-equiv", w: 220 },
+        { key: "transportadora", label: "Transportadora", type: "text", list: "dl-equiv", w: 130, show: function (v) { return Lg.normTransp(LST().equivalencias, v); } },
         { key: "motonave", label: "Motonave", type: "text", w: 170 },
         { key: "bl", label: "BL", type: "text", w: 60 },
         { key: "remesa", label: "Remesa", type: "text", w: 100 },
@@ -629,7 +659,7 @@
         var rows = S.descargues.filter(function (d) {
           if (S.dq.estado && rip.get(d.id) !== S.dq.estado) return false;
           if (S.dq.puerto && String(d.puerto).replace(/ /g, "").toUpperCase() !== S.dq.puerto.replace(/ /g, "").toUpperCase()) return false;
-          return !q || [d.placa, d.cc, d.conductor, d.motonave, d.transportadora, d.articulo, d.bl, d.remesa, rip.get(d.id)].join(" ").toLowerCase().indexOf(q) > -1;
+          return !q || [d.placa, d.cc, d.conductor, d.motonave, d.transportadora, Lg.normTransp(LST().equivalencias, d.transportadora), d.articulo, d.bl, d.remesa, rip.get(d.id)].join(" ").toLowerCase().indexOf(q) > -1;
         });
         if (S.dq.recientes) rows = rows.slice().reverse();
         return rows.map(function (d) { return { id: d.id, d: d }; });
@@ -685,7 +715,7 @@
       }).catch(function (e) { toast((e && e.message) || "No se pudo leer el Excel."); });
     });
     var grid = Grid({
-      host: root, pageSize: 100, maxH: "66vh", emptyText: "No hay conductores. Use Agregar Excel de conductores.",
+      id: "conductores", host: root, pageSize: 100, maxH: "66vh", emptyText: "No hay conductores. Use Agregar Excel de conductores.",
       cols: [{ key: "cc", label: "C.C. conductor", type: "text", w: 120 }, { key: "nombre", label: "Nombre", type: "text", upper: true, w: 240 }].concat(
         COND_COLS.map(function (c) { return { key: c[0], label: c[1], type: c[2], w: c[2] === "date" ? 140 : 110, cls: c[3] ? function (d) { return vencido(d[c[0]]) ? "bad" : ""; } : null }; })),
       getRows: function () {
