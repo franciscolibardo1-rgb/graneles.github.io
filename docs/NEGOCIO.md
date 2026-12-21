@@ -55,6 +55,8 @@ Correcciones automáticas, que el formulario muestra como aviso:
 
 Bloques semanales. En cada bloque se escribe el lunes (columna E) y hay un cuadro por día de lunes a sábado con: vehículos, kilos (= vehículos × 35.000), transportadora, producto, orden, lote (`BL-MOTONAVE-n`), puerto y cumplimiento (texto libre: "cumple", "falta 2", "no cumple"). El archivo de diciembre trae 10 bloques, del 23/11/2026 al 25/01/2027.
 
+En el panel solo se escriben la **orden** y los **vehículos**. Transportadora, producto (con el nombre de LISTAS), puerto y lote salen de la orden registrada; los kilos, de vehículos × 35.000. El lote se copia del último cargue con la misma motonave y BL (el número final lo pone el equipo); la primera vez se arma BL + 7 letras de la motonave + "-1". Si la orden aún no está registrada, el cargue queda en rojo y sus campos se llenan cuando se registre.
+
 **BASE CARGUES** (oculta) aplana los cuadros en una tabla fecha / vehículos / kilos / transportadora / producto / orden / lote / puerto, que alimentan CONSULTA, RESUMEN e INICIO.
 
 ### PROGRAMACION DE DESCARGUES

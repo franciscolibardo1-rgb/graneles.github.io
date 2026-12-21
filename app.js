@@ -114,7 +114,7 @@
   function patch(coll, id, data) {
     if (S.ro || !S.db) return Promise.resolve();
     var pr = enqueue(coll + "/" + id, function () { return S.db.doc(coll + "/" + id).update(data); }).catch(onWriteError);
-    if (coll === "ordenes") pr.then(pasarReportes);
+    if (coll === "ordenes") pr.then(pasarReportes).then(llenarCargues);
     return pr;
   }
   function nextOrd(arr) { return arr.reduce(function (m, r) { return Math.max(m, r.ord || 0); }, 0) + 1; }
@@ -123,8 +123,18 @@
     var arr = S[coll], ref = S.db.collection(coll).doc();
     var body = Object.assign({ ord: nextOrd(arr) }, data);
     var pr = enqueue(coll + "/" + ref.id, function () { return ref.set(body); }).catch(onWriteError);
-    if (coll === "ordenes") pr.then(pasarReportes);
+    if (coll === "ordenes") pr.then(pasarReportes).then(llenarCargues);
     return pr;
+  }
+  /* Cargues programados antes de registrar su orden: al registrarla se llenan los campos que estén vacíos. */
+  function llenarCargues() {
+    if (S.ro || !S.db) return;
+    S.cargues.forEach(function (c) {
+      if (typeof c.orden !== "number" || (c.transportadora && c.producto && c.puerto && c.lote)) return;
+      var a = Lg.datosCargue(c.orden, S.ordenes, S.cargues, LST().productos); if (!a) return;
+      var p = {}; Object.keys(a).forEach(function (k) { if (!c[k] && a[k]) p[k] = a[k]; });
+      if (Object.keys(p).length) patch("cargues", c.id, p);
+    });
   }
   /* Pasa a Descargues los carros de los reportes de puerto cuya orden ya está registrada. */
   var pasados = new Set(), ultimoPase = 0;
@@ -227,8 +237,11 @@
           }
           if (force || document.activeElement !== node) node.value = cur;
           if (cur !== "" && opts.indexOf(cur) === -1) cls += " bad";
-        } else if (force || document.activeElement !== node) {
-          node.value = disp(c, d[c.key]);
+        } else if (force || document.activeElement !== node || node.value === node._shown) {
+          /* Con el cursor encima solo se respeta lo que el usuario está escribiendo; si no ha escrito, se muestra el dato nuevo
+             (el lote que llena la orden, los kilos al cambiar los vehículos). Una cifra en edición va sin puntos de miles. */
+          var raw = d[c.key], ed = document.activeElement === node && c.type === "num";
+          node.value = node._shown = ed ? (raw == null || raw === "" ? "" : String(raw).replace(".", ",")) : disp(c, raw);
         }
         cell.td.className = cls;
       });
@@ -281,7 +294,7 @@
     });
     tbody.addEventListener("focusin", function (ev) {
       var x = cellOf(ev); if (!x || !x.d || x.c.type !== "num") return;
-      var v = x.d[x.c.key]; x.node.value = (v == null || v === "") ? "" : String(v).replace(".", ",");
+      var v = x.d[x.c.key]; x.node.value = x.node._shown = (v == null || v === "") ? "" : String(v).replace(".", ",");
       x.node.select();
     });
     tbody.addEventListener("focusout", function (ev) {
@@ -406,7 +419,7 @@
   };
 
   views.cargues = function (root) {
-    root.appendChild(head("Cargues", "Escriba en los cuadros de cada día. Los kilos se calculan solos (vehículos × kilos por vehículo); si no son carros completos, escriba encima los kilos reales.").el);
+    root.appendChild(head("Cargues", "En cada fila escriba la orden y los vehículos: transportadora, producto, lote y puerto salen de la orden, y los kilos se calculan solos (vehículos × kilos por vehículo). Si no son carros completos, escriba encima los kilos reales.").el);
     var bar = el("div", "weekbar"), left = el("div", "tools"), lbl = el("div", "lbl");
     var prev = el("button", "btn", "Semana anterior"), next = el("button", "btn", "Semana siguiente"), hoy = el("button", "btn", "Esta semana");
     [prev, next, hoy].forEach(function (b) { b.type = "button"; });
@@ -441,6 +454,8 @@
           var p = {}; p[key] = val;
           if (key === "veh") { if (!d.kilosManual) p.kilos = val * kpv(); }
           if (key === "kilos") p.kilosManual = val !== (Number(d.veh) || 0) * kpv();
+          /* Al escribir la orden, el resto sale de ella; si no está registrada, se llena cuando la registren. */
+          if (key === "orden") Object.assign(p, Lg.datosCargue(val, S.ordenes, S.cargues, LST().productos) || {});
           patch("cargues", id, p);
         },
         onDelete: function (id, d) { removeRow("cargues", id, d); }

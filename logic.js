@@ -226,6 +226,22 @@
     return out;
   }
 
+  /* Campos de un cargue que salen de su orden: transportadora, producto (nombre de LISTAS), puerto y lote.
+     El lote se copia del último cargue con la misma motonave y BL, porque el número final ("-2") lo pone el equipo;
+     si es la primera vez, se arma BL + 7 letras de la motonave + "-1" (si la orden ya tiene BL y motonave). Sin orden registrada devuelve null. */
+  function datosCargue(orden, ordenes, cargues, productos) {
+    var om = new Map();
+    ordenes.forEach(function (o) { if (typeof o.orden === "number" && !om.has(o.orden)) om.set(o.orden, o); });
+    var o = om.get(orden); if (!o) return null;
+    var mb = up(o.motonave).trim() + "|" + up(o.bl).trim(), lote = "", pr = up(o.producto).trim();
+    cargues.slice().sort(function (a, b) { return a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : (a.ord || 0) - (b.ord || 0); }).forEach(function (c) {
+      var x = om.get(c.orden); if (x && c.lote && up(x.motonave).trim() + "|" + up(x.bl).trim() === mb) lote = c.lote;
+    });
+    if (!lote && o.bl && o.motonave) lote = String(o.bl).trim() + "-" + up(o.motonave).trim().slice(0, 7).trim() + "-1";
+    var prod = (productos || []).filter(function (n) { return pr === up(n) || pr.indexOf(up(n) + " ") === 0; })[0] || o.producto;
+    return { transportadora: o.transportadora || "", producto: prod || "", puerto: o.puerto || "", lote: lote };
+  }
+
   /* Nombre de la lista más parecido (distancia de edición <= max), para corregir errores de lectura. */
   function closest(s, list, max) {
     s = up(s).replace(/\s+/g, " ").trim();
@@ -279,7 +295,7 @@
 
   var Logic = {
     DIAS: DIAS, computeRip: computeRip, estadoOrdenes: estadoOrdenes, monthWeeks: monthWeeks, resumenMatriz: resumenMatriz,
-    parseNum: parseNum, parseOrdenOcr: parseOrdenOcr, closest: closest, descarguesPorPasar: descarguesPorPasar, yaEnDescargues: yaEnDescargues, normTransp: function (list, s) { return normTransp(buildEquiv(list), s); }, dayName: dayName, ddmmyyyy: ddmmyyyy, ddmm: ddmm, addDays: addDays, mondayOf: mondayOf, isoWeek: isoWeek,
+    parseNum: parseNum, parseOrdenOcr: parseOrdenOcr, closest: closest, descarguesPorPasar: descarguesPorPasar, datosCargue: datosCargue, yaEnDescargues: yaEnDescargues, normTransp: function (list, s) { return normTransp(buildEquiv(list), s); }, dayName: dayName, ddmmyyyy: ddmmyyyy, ddmm: ddmm, addDays: addDays, mondayOf: mondayOf, isoWeek: isoWeek,
     isoFromDate: isoFromDate, dateFromIso: dateFromIso, daysInMonth: daysInMonth, toMs: toMs
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Logic; else root.Logic = Logic;
