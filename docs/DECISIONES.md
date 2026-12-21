@@ -44,10 +44,16 @@ Son hojas nuevas que el panel no maneja. Las tarifas están escritas a mano y al
 
 El 02/12/2026, la orden 3141 (OKENDO) tiene 4 vehículos y 105.000 kg; con 35.000 kg por vehículo serían 140.000. **Confirmar** cuál de los dos datos es el correcto.
 
-## 10. Pedidos del cliente para la fase 2 (abiertos, 21/12/2026)
+## 10. Pedidos del cliente para la fase 2 (respondido el 21/12/2026)
 
-Las preguntas completas están en `docs/plans/plan-fase2.md`. En resumen, falta definir:
+Detalle en `docs/plans/plan-fase2.md`.
 
-- Vehículos: si la placa del descargue es siempre la del cabezote, y si un SOAT o una tecnomecánica vencidos solo avisan o también impiden registrar.
-- Participación semanal por transportadora: si se mide en vehículos o kilos, si la meta es general o por producto o puerto, el margen para avisar, y si se compara contra Cargues o contra Descargues.
-- Facturación Carjex: cómo se sabe qué carros se ensacaron, si las tarifas actuales están vigentes, de dónde salen los códigos de ítem y cada cuánto se factura.
+**Decidido por el cliente:**
+- Transportadora: se muestra el nombre corto.
+- La placa de un descargue es siempre la del vehículo que cargó.
+- Placas o información duplicada: informar. Caso especial de **saldos**: un vehículo que va por dos productos, o por el mismo, con cantidades menores; no es error.
+- SOAT y tecnomecánica vencidos: avisar.
+- Participación semanal: porcentaje sobre todo lo cargado en la semana; si una transportadora se pasa de lo que le corresponde, avisar de inmediato (ejemplo: le tocan 105 t y aparecen 140 t). Se compara también lo proyectado para descargar cada día contra lo recibido.
+- Carjex: lo que se ensacó lo define el cliente y lo escribe en un formato personalizado con valor y descripción de cada caso. Las tarifas están vigentes y cambian según la negociación. Los códigos de ítem son referencias del ERP. Se factura el día siguiente a la labor.
+
+**Pendiente:** los porcentajes de una semana real, confirmar la regla de saldos, confirmar el aviso cuando una transportadora queda por debajo de su meta, y un ejemplo del correo de Carjex.

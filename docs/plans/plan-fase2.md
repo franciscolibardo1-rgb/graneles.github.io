@@ -9,14 +9,14 @@ Este documento es solo el plan; nada de esto está implementado todavía.
 | # | Frente | Tamaño | Depende de una decisión del negocio |
 |---|---|---|---|
 | F0 | Limpieza del código (ponytail y antislop) | S | No |
-| F1 | Columnas que se pueden ensanchar y nombre completo visible | S | No |
+| F1 | Nombres cortos de transportadora y columnas ajustables | S | No |
 | F2 | Centro de pendientes, con el motivo de cada caso | M | No |
-| F3 | Separar vehículo y conductor | M | Sí (preguntas 3 y 4) |
-| F4 | Participación semanal por transportadora, con alertas | M | Sí (preguntas 5 a 8) |
-| F5 | Formato de facturación de Carjex | M | Sí (preguntas 9 a 12) |
-| F6 | Revisar la captura de orden nueva que envió el cliente | S | Sí (pregunta 1) |
+| F3 | Vehículo separado del conductor y alerta de duplicados | M | Solo confirmar la regla de saldos |
+| F4 | Participación semanal por transportadora, con alertas | M | Faltan los porcentajes de una semana real |
+| F5 | Formato de facturación de Carjex | M | Falta un ejemplo del correo actual |
+| F6 | Captura de orden nueva | - | Cerrado: no es importante |
 
-Orden propuesto: F0, F1 y F2 primero, porque no esperan respuestas del cliente y F2 sirve de base para las alertas de F4. Luego F3, F4 y F5 según lleguen las respuestas.
+Orden propuesto: F0, F1 y F2 primero, porque F2 sirve de base para las alertas de F3 y F4. Luego F3, F5 y F4; F4 espera los porcentajes de una semana real.
 
 ## F0. Limpieza del código
 
@@ -34,15 +34,13 @@ Auditoría con `ponytail-audit` y revisión de comentarios con `antislop-code`. 
 
 Verificación: las pruebas de navegador que ya existen (órdenes desde imagen, reportes de puertos, cargues automáticos, conductores y modo local) deben dar el mismo resultado antes y después.
 
-## F1. Columnas que se pueden ensanchar
+## F1. Nombres cortos de transportadora y columnas ajustables
 
-**Pedido:** en Descargues, la transportadora sale cortada ("TRANSPORTE DE CARGA SOLI…").
+**Pedido:** en Descargues la transportadora sale cortada. **Respuesta del cliente:** mostrar el nombre corto.
 
-- Arrastrar el borde derecho de cualquier encabezado de tabla para ensanchar esa columna. Es una sola función en la tabla editable, así que sirve para todas las pantallas.
-- El ancho elegido se recuerda en el navegador, por pantalla y columna.
-- Al pasar el mouse sobre una celda cortada se ve el texto completo.
-
-Verificación: en escritorio y celular, ensanchar la transportadora en Descargues, recargar y confirmar que se conserva.
+- Descargues, Cargues, Consulta y Estado de orden muestran el nombre corto de Listas (TLSCARGA, IMPOCOMA...) en lugar de la razón social del puerto. Se usan las equivalencias de Listas (columnas K y L del Excel); lo que no tenga equivalencia se muestra tal cual y entra a Pendientes.
+- El dato guardado no cambia: se sigue guardando la razón social del reporte y solo se traduce al mostrar.
+- Se puede ensanchar cualquier columna arrastrando el borde del encabezado; el ancho se recuerda en el navegador. Al pasar el mouse sobre una celda cortada se ve el texto completo.
 
 ## F2. Centro de pendientes
 
@@ -55,74 +53,78 @@ Verificación: en escritorio y celular, ensanchar la transportadora en Descargue
 | Orden sin carros todavía | No hay reporte cargado de ese puerto · el reporte no trae carros de esa motonave, BL y transportadora · hay carros, pero ya llenaron otra orden con la misma combinación |
 | Orden con menos carros que vehículos | Cuántos faltan y si hay carros esperando en reportes |
 | Carro del reporte esperando orden | No hay orden con esa combinación · la transportadora no está en Listas ni en equivalencias · las órdenes de esa combinación no tienen cupo |
-| Descargue SIN ORDEN | Qué dato no coincide con la orden más parecida (por ejemplo: "hay orden de UOT PARIS BL 18 para OKENDO, pero este carro es de TLSCARGA") |
+| Descargue SIN ORDEN | Qué dato no coincide con la orden más parecida |
 | Descargue EXCEDE ORDEN | Qué orden se llenó y con cuántos carros |
 | Cargue con orden no registrada | El número de orden y desde qué fecha está programado |
 | Cédula sin conductor | La cédula escrita en Descargues no está en Conductores |
-| Documentos vencidos | Conductor o vehículo con SOAT, tecnomecánica, licencia o ARL vencidos y que tiene descargues recientes |
+| Documentos vencidos | SOAT o tecnomecánica de la placa; licencia o ARL de la cédula |
+| **Placa o dato duplicado** | Ver la regla de duplicados en F3 |
+| **Participación fuera de la meta** | Ver F4 |
 
 **Cómo se hace:** las reglas van en `logic.js` como funciones puras, una por caso, que devuelven `{tipo, motivo, ir_a}`. Se prueban con Node usando los Excel de diciembre y noviembre. La pantalla solo las lista y filtra. Los avisos que ya existen (al guardar una orden, al cargar un reporte) pasan a decir "Ver en Pendientes".
 
-Verificación: con el Excel de diciembre y los reportes de RIVERPORT y COMPAS, cada caso de la prueba de 12 escenarios debe aparecer con el motivo correcto, y desaparecer al resolverlo.
+## F3. Vehículo separado del conductor, y duplicados
 
-## F3. Separar vehículo y conductor
+**Pedido:** "el conductor no siempre será el mismo vehículo". **Respuesta del cliente:** la placa de un descargue es siempre la del vehículo que cargó (el cabezote); no hay otra placa que seguir.
 
-**Pedido:** "el conductor no siempre será el mismo vehículo". Hoy Conductores guarda placa, marca, modelo y color dentro de cada conductor.
-
-**Propuesta:**
 - **Conductores** (por cédula): nombre, nacimiento, tipo de sangre, licencia, ARL y celular.
-- **Vehículos** (por placa, pantalla nueva o pestaña dentro de Conductores): marca, modelo, color, SOAT y tecnomecánica. El SOAT y la tecnomecánica son documentos del vehículo, no del conductor.
-- En **Descargues**, los datos del conductor salen de la cédula y los del vehículo de la placa de ese descargue. Así, un conductor que cambia de camión muestra en cada descargue el vehículo correcto.
-- El mismo Excel alimenta las dos listas: cada fila aporta su conductor (por cédula) y su vehículo (por placa).
-- Los datos actuales se reparten automáticamente: los campos de vehículo pasan a la placa registrada de cada conductor.
+- **Vehículos** (por placa): marca, modelo, color, SOAT y tecnomecánica. Son documentos del vehículo, no del conductor.
+- En **Descargues**, los datos del conductor salen de la cédula y los del vehículo, de la placa de ese descargue. Un conductor que cambia de camión muestra en cada descargue el vehículo correcto.
+- El mismo Excel alimenta las dos listas: cada fila aporta su conductor (por cédula) y su vehículo (por placa). Los datos actuales se reparten solos.
+- Vencimientos: SOAT y tecnomecánica vencidos de la placa **avisan** en Pendientes; el descargue no se impide.
 
-Datos: van en el mismo registro de Listas que hoy usan conductores y reportes (clave nueva `vehiculos`). No hace falta cambiar tablas en Supabase.
+**Placas o información duplicada (respuesta del cliente: informar):**
+- **Duplicado exacto**: misma placa con la misma fecha y hora de salida, o la misma remesa. Es un error de digitación o de reporte. Pendientes lo marca y ofrece borrar uno.
+- **Saldo (caso especial)**: un vehículo que va por dos productos, o por el mismo producto, con cantidades menores. No es error. Se reconoce cuando la placa se repite con salidas distintas y al menos una orden es de saldos, o la carga es claramente parcial. Aparece en Pendientes como **"posible saldo, confirmar"**, no como duplicado, y al confirmarlo deja de avisar.
 
 ## F4. Participación semanal por transportadora
 
 **Pedido:** cada semana se le da a cada transportadora un porcentaje, y el panel debe avisar cuando suba o baje.
 
+**Respuestas del cliente:**
+- Se mide en **porcentaje**, sobre todo lo que se carga en la semana.
+- Si una transportadora se pasa de lo que le corresponde, **avisar de una**, sin margen. Ejemplo del cliente: le corresponden 105 toneladas y aparecen 140.
+- Además se compara **lo proyectado para descargar ese día con lo que se recibió**.
+
 **Propuesta:**
-- En **Resumen del mes**, junto a cada transportadora y semana: **meta %**, **real %** y la **diferencia**, en rojo cuando se pasa del margen permitido y en ámbar cuando queda por debajo.
-- La meta se escribe en la misma tabla. Se guarda por semana y, si no se cambia, se repite la de la semana anterior.
-- Inicio y Pendientes muestran un aviso del tipo "IMPOCOMA lleva X % esta semana (meta Y %)".
-- El real sale de los cargues programados, con la misma regla de semanas que ya usa el Resumen.
+- En **Resumen del mes**, para cada transportadora y semana: **meta %**, **toneladas que le corresponden**, **real programado** y la diferencia. Las toneladas salen de la meta por el total cargado de la semana.
+- **Se pasa de la meta:** aviso inmediato en rojo, con las toneladas de más ("IMPOCOMA: 140 t programadas, le corresponden 105 t"). Aparece en Pendientes e Inicio.
+- **Queda por debajo:** aviso en ámbar al cerrar la semana (domingo), porque durante la semana siempre va por debajo.
+- **Proyectado contra recibido, por día y transportadora:** una tabla con los vehículos y las toneladas que se programaron en Cargues contra lo que llegó en Descargues ese día, con la diferencia.
+- La meta se escribe en la misma tabla, se guarda por semana y, si no se cambia, se repite la de la semana anterior.
 
 Datos: clave nueva `metas` en Listas. No cambia Supabase.
 
-## F5. Facturación de Carjex
+## F5. Formato de facturación de Carjex
 
-**Pedido:** generar el formato para facturar a Carjex.
+**Pedido:** generar el formato para mandar a facturar a Carjex.
 
-**Lo que muestra el Excel actual** (hoja "Facturacion Carjex"): una tabla por producto con FECHA, ITEM, REFERENCIA, PLACAS, PTM y VALOR ENSACADA, y GRAN TOTAL al final. Las tarifas están en las columnas J y K: mula completa en big bag, mula completa en bultos, media mula en big bag, bultos por unidad, mitad bultos y mitad big bag, y big bag por unidad. Los códigos de ítem usados son 76 (DDGS), 38 (torta de soya), 72 (gluten) y 96 (salvado de arroz).
+**Respuestas del cliente:**
+- Qué carros se ensacaron **lo define el cliente, no el panel**. Lo que necesita es un **formato personalizado** donde escribir esa información y enviarlo por correo.
+- Cada línea lleva el **valor en pesos y la descripción del caso** (por ejemplo "mula completa en big bag").
+- Las tarifas siguen vigentes y cambian cada cierto tiempo, según la negociación.
+- Los códigos de ítem son las referencias del sistema ERP (por ahora 76, 38, 72 y 96).
+- Se factura **al día siguiente** de la labor: si hoy descargaron, la factura sale mañana.
 
 **Propuesta:**
-- Tarifas y códigos de ítem en **Listas**, editables.
-- En **Descargues**, marcar qué carros se ensacaron y con qué modalidad (y la cantidad cuando es por unidad).
-- Botón **Formato Carjex**: elige el rango de fechas y descarga un Excel con el mismo formato que hoy envían, agrupado por producto y con el total.
+- Pantalla **Carjex**: una tabla de líneas con fecha, producto (con su código de ítem), placa, PTM, **descripción del caso** (lista desplegable: mula completa en big bag, mula completa en bultos, media mula en big bag, por unidad en bultos, por unidad en big bag, mitad bultos y mitad big bag) y **valor**. El valor se llena con la tarifa del caso y se puede cambiar a mano.
+- Al escribir la placa se completan la fecha de salida, el PTM y el producto desde Descargues, si el carro está ahí.
+- Las **tarifas** y los **códigos de ítem** se editan en Listas, con la fecha desde la que rigen, para que un cambio de tarifa no altere las facturas ya hechas.
+- Botón **Descargar formato**: genera el Excel con el mismo diseño que hoy envían (una tabla por producto y GRAN TOTAL), listo para pegar en el correo.
+- Aviso en Pendientes: carros descargados ayer que todavía no tienen línea en Carjex, solo si el cliente marca ese producto como facturable.
 
-Datos: tarifas en Listas; la marca de ensacado se guarda en el descargue. Esto último necesita una columna nueva en Supabase cuando se pase a la versión oficial; en el modo local no hace falta nada.
+Datos: clave nueva `carjex` en Listas. No cambia Supabase.
 
 ## F6. Captura de orden nueva
 
-El cliente envió una captura de "Orden de entrega bodega externa" que parece ser de RIVERPORT, con DESTILADO DE MAIZ (DDGS) y notas de TLSCARGA y UOT PARIS (la imagen del chat es pequeña y no se lee con certeza). No tiene comentario. Se probará con el lector de órdenes cuando llegue la imagen original (la del chat está reducida) y se ajusta si algún campo sale mal.
+El cliente indicó que la captura de RIVERPORT (DDGS, TLSCARGA) no es nada importante. Queda cerrada, sin trabajo.
 
-## Preguntas para el cliente
+## Lo que todavía hace falta del cliente
 
-Estas preguntas quedan anotadas en `docs/DECISIONES.md`:
-
-1. La captura de la orden de RIVERPORT (DDGS, TLSCARGA): ¿qué hay que revisar en ella? ¿Falló algo al leerla?
-2. Columnas: ¿basta con poder ensancharlas, o prefiere ver el nombre corto de la transportadora (TLSCARGA en lugar de la razón social)?
-3. Vehículos: ¿la placa de un descargue siempre es la del vehículo que cargó (cabezote), o hay remolques con otra placa?
-4. Vehículos: ¿quiere alertas de SOAT y tecnomecánica vencidos para la placa, o también impedir registrar el descargue?
-5. Participación: ¿el porcentaje se mide sobre vehículos o sobre kilos?
-6. Participación: ¿la meta es por transportadora en general, o por transportadora y producto, o por transportadora y puerto?
-7. Participación: ¿cuál es el margen para avisar (por ejemplo, más o menos 5 puntos)?
-8. Participación: ¿se compara contra lo programado en Cargues o contra lo que llegó en Descargues?
-9. Carjex: ¿cómo se sabe qué carros se ensacaron? ¿Lo dice algún reporte o lo marca la persona?
-10. Carjex: ¿las tarifas de la hoja actual están vigentes? ¿Cambian por mes?
-11. Carjex: ¿de dónde salen los códigos de ítem (76, 38, 72, 96)? ¿Hay otros productos?
-12. Carjex: ¿la factura es por semana, quincena o mes?
+1. **Los porcentajes de la semana por transportadora.** Sin ellos no se pueden probar las alertas de F4. Basta una foto o una tabla de una semana real.
+2. **Saldos (F3):** confirmar la regla propuesta. Una placa repetida con salidas distintas se marca como "posible saldo" cuando alguna orden es de SALDOS o el peso es bajo, y alguien lo confirma una vez.
+3. **Por debajo de la meta (F4):** confirmar que el aviso es al cerrar la semana. El cliente solo indicó el caso de pasarse.
+4. **Carjex (F5):** un ejemplo del correo con los valores que hoy se escriben a mano, para copiar el formato exacto.
 
 ## Flujo de trabajo (CLAUDE.md, nivel L)
 
