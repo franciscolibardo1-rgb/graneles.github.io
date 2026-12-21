@@ -97,10 +97,11 @@
   }
 
   /* Reporte semanal de un puerto. El usuario dice de qué puerto es; aquí solo se reconoce el formato.
+     Solo cuentan los carros con destino ITALCOL VGR CUCUTA (regla para todos los puertos); el resto es de otros clientes.
      RIVERPORT (Crystal Reports): Orden, Placa, Fecha, Peso, Artículo, Destino… con una columna corrida
      desde Destino, así que se lee por posición. */
   var FORMATOS = [
-    { nombre: "RIVERPORT", firma: ["ORDEN", "PLACA", "FECHA", "PESO"], col: { placa: 1, salida: 2, peso: 3, articulo: 4, transportadora: 7, motonave: 8, bl: 9 } }
+    { nombre: "RIVERPORT", firma: ["ORDEN", "PLACA", "FECHA", "PESO"], col: { placa: 1, salida: 2, peso: 3, articulo: 4, destino: 6, transportadora: 7, motonave: 8, bl: 9 } }
   ];
   function parseReporte(XLSX, buf) {
     var ini = new TextDecoder().decode(new Uint8Array(buf).subarray(0, 4000));
@@ -114,16 +115,17 @@
       for (var fi = 0; fi < FORMATOS.length; fi++) {
         var F = FORMATOS[fi];
         if (!F.firma.every(function (x, i) { return head[i] === x; })) continue;
-        var filas = [];
+        var filas = [], otros = 0;
         rows.slice(h + 1).forEach(function (r) {
           var g = function (k) { var v = r[F.col[k]]; return typeof v === "string" ? v.trim() : v; };
           var placa = g("placa"), sal = g("salida");
           if (!placa || typeof placa !== "string" || !/^[A-Z]{3}\s?\d{3}$/i.test(placa)) return;
+          if (u(g("destino")).replace(/\s+/g, " ") !== "ITALCOL VGR CUCUTA") { otros++; return; }
           var salida = typeof sal === "number" ? ymd(sal) + "T" + hm(sal - Math.floor(sal)) : normSal(String(sal || ""));
           filas.push({ placa: placa.toUpperCase().replace(/\s/g, ""), salida: salida, peso: typeof g("peso") === "number" ? g("peso") : (Number(String(g("peso") || "").replace(/[.,]/g, "")) || 0),
             articulo: g("articulo") || "", transportadora: g("transportadora") || "", motonave: g("motonave") || "", bl: g("bl") == null ? "" : String(g("bl")) });
         });
-        return { formato: F.nombre, filas: filas };
+        return { formato: F.nombre, filas: filas, otros: otros };
       }
     }
     throw new Error("No reconozco el formato de este reporte. Envíe una copia al encargado del panel para agregarlo.");

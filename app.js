@@ -964,7 +964,7 @@
     var ov = el("div", "dlg-ov"), box = el("div", "dlg dlg-narrow"), list = el("div", "rep-list"), fi = el("input"), target = "";
     fi.type = "file"; fi.accept = ".xls,.xlsx"; fi.hidden = true;
     box.appendChild(el("h2", null, "Reportes de puertos"));
-    box.appendChild(el("p", "help", "Cargue el Excel de la semana en el puerto que corresponde. Cada carro pasa a Descargues solo cuando su orden está registrada; los demás esperan aquí."));
+    box.appendChild(el("p", "help", "Cargue el Excel de la semana en el puerto que corresponde. Solo se guardan los carros con destino ITALCOL VGR CUCUTA, y cada uno pasa a Descargues cuando su orden está registrada y tiene cupo; los demás esperan aquí."));
     box.appendChild(list); box.appendChild(fi);
     var row = el("div", "dlg-actions"), cerrar = el("button", "btn", "Cerrar"); cerrar.type = "button"; row.appendChild(cerrar); box.appendChild(row);
     function close() { ov.remove(); }
@@ -988,7 +988,7 @@
           });
           var ks = Object.keys(g), ul = el("ul");
           ks.forEach(function (k) { ul.appendChild(el("li", null, k + " (" + g[k] + (g[k] === 1 ? " carro)" : " carros)"))); });
-          if (otros) ul.appendChild(el("li", "otros", otros + (otros === 1 ? " carro" : " carros") + " de transportadoras que no están en Listas (otros clientes); no pasan a Descargues."));
+          if (otros) ul.appendChild(el("li", "otros", otros + (otros === 1 ? " carro" : " carros") + " de transportadoras que no están en Listas; agregue su equivalencia en Listas para que puedan pasar."));
           if (ks.length || otros) txt.appendChild(ul);
         } else txt.appendChild(el("span", null, "Sin reporte cargado."));
         b.type = "button"; b.addEventListener("click", function () { if (S.ro) { toast("Está en modo lectura."); return; } target = pu; fi.click(); });
@@ -999,13 +999,13 @@
       var file = fi.files[0]; fi.value = ""; if (!file) return;
       file.arrayBuffer().then(function (buf) {
         var r = window.ExcelImport.parseReporte(window.XLSX, buf);
-        if (!r.filas.length) { toast("El reporte no trae carros."); return; }
+        if (!r.filas.length) { toast(r.otros ? "El reporte no trae carros con destino ITALCOL VGR CUCUTA." : "El reporte no trae carros."); return; }
         var reps = Object.assign({}, LST().reportes || {}), prev = (reps[target] || {}).filas || [], seen = {};
         /* Se suman a lo anterior (sin repetir) para no perder carros que siguen esperando orden; se guardan 60 días. */
         var lim = Lg.addDays(r.filas.map(function (f) { return f.salida.slice(0, 10); }).sort().pop(), -60);
         var filas = r.filas.concat(prev).filter(function (f) { var k = f.placa + "|" + f.salida; if (seen[k] || f.salida.slice(0, 10) < lim) return false; seen[k] = 1; return true; });
         reps[target] = { archivo: file.name, fecha: Lg.ddmmyyyy(todayIso()), filas: filas };
-        return saveListas({ reportes: reps }).then(function () { toast("Reporte de " + target + " cargado: " + r.filas.length + " carros."); pasarReportes(); draw(); });
+        return saveListas({ reportes: reps }).then(function () { toast("Reporte de " + target + " cargado: " + r.filas.length + " carros para ITALCOL VGR CUCUTA" + (r.otros ? "; " + r.otros + " de otros destinos no se guardaron." : ".")); pasarReportes(); draw(); });
       }).catch(function (e) { toast((e && e.message) || "No se pudo leer el reporte."); });
     });
     draw(); ov.appendChild(box); document.body.appendChild(ov); cerrar.focus();

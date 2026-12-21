@@ -74,9 +74,9 @@ Columnas auxiliares AC:AF: motonave limpia, transportadora traducida, órdenes q
 
 Cada puerto manda un Excel semanal con los carros que despachó. En Descargues, **Reportes de puertos** guarda el reporte en el puerto que el usuario elija (el nombre del archivo cambia, por eso se asigna a mano). El reporte nuevo se suma al anterior sin repetir carros, y se guardan 60 días.
 
-Un carro pasa a Descargues solo cuando hay una orden registrada con el mismo puerto, motonave, BL y transportadora (con las equivalencias de LISTAS) **y con cupo de vehículos**. Se revisa al cargar un reporte y cada vez que se crea o edita una orden. Los carros pasan por fecha de salida, se reconocen por placa + fecha de salida para no duplicarlos, y luego el RIP los asigna a su orden. Turno, fecha y hora de descargue se llenan en planta.
+Solo se guardan los carros con destino **ITALCOL VGR CUCUTA**, en todos los puertos; los demás son de otros clientes. Un carro pasa a Descargues solo cuando hay una orden registrada con el mismo puerto, motonave, BL y transportadora (con las equivalencias de LISTAS) **y con cupo de vehículos**. Se revisa al cargar un reporte y cada vez que se crea o edita una orden. Los carros pasan por fecha de salida, se reconocen por placa + fecha de salida para no duplicarlos, y luego el RIP los asigna a su orden. Turno, fecha y hora de descargue se llenan en planta.
 
-Formatos reconocidos: RIVERPORT (Crystal Reports: Orden, Placa, Fecha, Peso, Artículo, Destino, Transportador, Motonave, BL). Los carros de transportadoras que no están en LISTAS (otros clientes) no pasan nunca.
+Formatos reconocidos: RIVERPORT (Crystal Reports: Orden, Placa, Fecha, Peso, Artículo, Destino, Transportador, Motonave, BL). Los carros de transportadoras que no están en LISTAS ni en sus equivalencias no pasan hasta que se agregue la equivalencia.
 
 ### ESTADO DE ORDEN
 
