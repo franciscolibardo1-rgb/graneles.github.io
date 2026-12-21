@@ -823,6 +823,15 @@
       var a = el("a", null, n[1]); a.href = "#" + n[0]; a.dataset.v = n[0]; nav.appendChild(a);
     });
     var acts = el("div", "acts"); nav.after(acts);
+    /* Tema claro (Italcol) u oscuro; se recuerda en este navegador. */
+    var tm = el("a"); tm.href = "#";
+    function temaActual() { return document.documentElement.getAttribute("data-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); }
+    function rotular() { tm.textContent = temaActual() === "dark" ? "Modo claro" : "Modo oscuro"; }
+    tm.addEventListener("click", function (e) {
+      e.preventDefault(); var t = temaActual() === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", t); try { localStorage.setItem("tema", t); } catch (er) {} rotular();
+    });
+    rotular(); acts.appendChild(tm);
     var ex = el("a", null, "Descargar Excel"); ex.href = "#";
     ex.addEventListener("click", function (e) { e.preventDefault(); exportXlsx(); }); acts.appendChild(ex);
     if (window.SBDB && !(window.claude && window.claude.use)) {
@@ -845,27 +854,25 @@
     }).catch(function (e) { toast((e && e.message) || "No se pudo leer el Excel."); });
   }
   function dialogoImportar(nombre, plan) {
-    var ov = el("div"); ov.style.cssText = "position:fixed;inset:0;z-index:60;background:rgba(15,25,45,.55);display:flex;align-items:center;justify-content:center;padding:16px";
-    var box = el("div"); box.style.cssText = "background:#fff;color:#1F3864;border-radius:12px;max-width:640px;width:100%;max-height:90vh;overflow:auto;padding:22px;font-family:Barlow,system-ui,sans-serif";
-    function p(t, b) { var x = el("p", null, t); x.style.cssText = "margin:0 0 10px;font-size:14px;line-height:1.45" + (b ? ";font-weight:600" : ""); box.appendChild(x); return x; }
-    var h = el("h2", null, "Agregar Excel: " + nombre); h.style.cssText = "margin:0 0 12px;font-size:20px"; box.appendChild(h);
+    var ov = el("div", "dlg-ov"), box = el("div", "dlg dlg-narrow");
+    function p(t, b) { var x = el("p", "dlg-p" + (b ? " b" : ""), t); box.appendChild(x); return x; }
+    box.appendChild(el("h2", null, "Agregar Excel: " + nombre));
     p("Se van a reemplazar TODAS las tablas con la información del Excel.");
-    var t = el("table"); t.style.cssText = "border-collapse:collapse;font-size:13px;margin:0 0 12px;width:100%";
+    var t = el("table", "dlg-table");
     [["", "Ahora en el panel", "Quedará"], ["Órdenes", plan.antes.ordenes, plan.despues.ordenes], ["Cargues", plan.antes.cargues, plan.despues.cargues], ["Descargues", plan.antes.descargues, plan.despues.descargues]].forEach(function (r, i) {
-      var tr = el("tr"); r.forEach(function (c) { var td = el(i ? "td" : "th", null, String(c)); td.style.cssText = "border:1px solid #DDEBF7;padding:5px 8px;text-align:left"; tr.appendChild(td); }); t.appendChild(tr);
+      var tr = el("tr"); r.forEach(function (c) { tr.appendChild(el(i ? "td" : "th", null, String(c))); }); t.appendChild(tr);
     });
     box.appendChild(t);
     p("Del Excel entran " + plan.nuevasOrdenes + " órdenes y " + plan.nuevosDescargues + " descargues.");
     if (plan.carry.length) {
       p("Se mantienen " + plan.carry.length + " órdenes del mes anterior que siguen abiertas (con " + plan.carryDescargues + " descargues ya recibidos), porque no vienen en el Excel nuevo:", true);
-      var ul = el("ul"); ul.style.cssText = "margin:0 0 12px;padding-left:20px;font-size:13px";
-      plan.carry.forEach(function (c) { ul.appendChild(el("li", null, "Orden " + c.orden + " · " + (c.motonave || "") + " · " + (c.transportadora || "") + " — llegaron " + c.llegaron + " de " + c.pedidos + ", faltan " + c.faltan + " (" + c.estado.toLowerCase() + ")")); });
+      var ul = el("ul", "dlg-list");
+      plan.carry.forEach(function (c) { ul.appendChild(el("li", null, "Orden " + c.orden + " · " + (c.motonave || "") + " · " + (c.transportadora || "") + ": llegaron " + c.llegaron + " de " + c.pedidos + ", faltan " + c.faltan + " (" + c.estado.toLowerCase() + ")")); });
       box.appendChild(ul);
     } else p("No hay órdenes abiertas que arrastrar: todas las pendientes ya vienen en el Excel o están completas.");
     p("Antes de reemplazar se descarga una copia en Excel de lo que hay ahora.");
-    var row = el("div"); row.style.cssText = "display:flex;gap:10px;justify-content:flex-end;margin-top:14px";
-    function btn(txt, bg, fg) { var b = el("button", null, txt); b.style.cssText = "padding:10px 16px;border-radius:8px;border:1px solid #2E75B6;font-size:14px;font-weight:600;cursor:pointer;background:" + bg + ";color:" + fg; row.appendChild(b); return b; }
-    var no = btn("Cancelar", "#fff", "#2E75B6"), si = btn("Reemplazar todo", "#2E75B6", "#fff");
+    var row = el("div", "dlg-actions"), no = el("button", "btn", "Cancelar"), si = el("button", "btn primary", "Reemplazar todo");
+    no.type = si.type = "button"; row.appendChild(no); row.appendChild(si);
     no.addEventListener("click", function () { ov.remove(); });
     si.addEventListener("click", async function () {
       si.disabled = no.disabled = true; si.textContent = "Cargando…";

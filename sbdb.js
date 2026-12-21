@@ -130,6 +130,7 @@
     ov.id = "login";
     ov.innerHTML =
       '<form>' +
+      '<img class="logo" src="assets/italcol-logo.png" alt="Italcol" width="72" height="56">' +
       '<h1>Programación de granel</h1><p class="sub">VGR Italcol del Norte</p>' +
       '<label for="lg-mail">Correo</label><input id="lg-mail" type="email" required autocomplete="username">' +
       '<label for="lg-pass">Contraseña</label><input id="lg-pass" type="password" required autocomplete="current-password">' +
