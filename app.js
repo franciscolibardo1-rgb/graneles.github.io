@@ -152,7 +152,9 @@
   function saveListas(p) {
     if (S.ro || !S.db) return Promise.resolve();
     var ref = S.db.doc("config/listas");
-    return enqueue("config/listas", function () { return S.listas ? ref.update(p) : ref.set(Object.assign({ kilosPorVehiculo: 35000, transportadoras: [], productos: [], puertos: [], equivalencias: [] }, p)); }).catch(onWriteError);
+    var pr = enqueue("config/listas", function () { return S.listas ? ref.update(p) : ref.set(Object.assign({ kilosPorVehiculo: 35000, transportadoras: [], productos: [], puertos: [], equivalencias: [] }, p)); }).catch(onWriteError);
+    if (p.equivalencias) pr.then(pasarReportes);
+    return pr;
   }
 
   /* ---------- tabla editable ---------- */
