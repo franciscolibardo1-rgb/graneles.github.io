@@ -33,7 +33,7 @@ Nunca dé una tarea por terminada sin ejecutar la verificación que corresponda 
 ## 4. Reglas que siempre se cumplen
 
 1. **Sin secretos en el repo.** `config.js` solo lleva la clave pública (publishable) de Supabase. Nunca se sube una clave `service_role`, contraseñas ni tokens, ni se muestran en respuestas, logs o commits.
-2. **Datos fuera del repo.** Los Excel con datos reales, respaldos y exportaciones no se suben. Las hojas de descargues traen datos personales de conductores (cédula, nacimiento, tipo de sangre, celular): el panel solo guarda el nombre y no se agregan más sin una decisión del negocio.
+2. **Datos fuera del repo.** Los Excel con datos reales, respaldos y exportaciones no se suben, ni los datos de conductores. El módulo Conductores guarda los datos personales que el usuario decidió (ver `docs/DECISIONES.md`, punto 7); no se agregan otros sin una nueva decisión, y nunca se muestran en respuestas, logs, commits ni pruebas (use datos inventados).
 3. **Textos de interfaz en español**, tratando al usuario de **"usted"**.
 4. **Lo que depende de una decisión del negocio** se documenta en `docs/DECISIONES.md` y no se cambia en el código.
 5. **Código mínimo:** no sobreconstruya. Sin frameworks, dependencias ni archivos que la tarea no pida.

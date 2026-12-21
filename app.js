@@ -20,14 +20,15 @@
   var MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 
   var NAV = [
-    ["inicio", "Inicio", "Resumen y alertas"],
-    ["cargues", "Cargues", "Llene los cuadros de cada día de la semana"],
-    ["consulta", "Consulta", "Busque cargues por fecha, transportadora u orden"],
-    ["ordenes", "Órdenes", "Registre cada orden con su motonave y kilos"],
-    ["descargues", "Descargues", "Carros recibidos con su número de orden"],
-    ["estado", "Estado de orden", "Programado vs. descargado de cada orden"],
-    ["resumen", "Resumen del mes", "Vehículos por semana y transportadora"],
-    ["listas", "Listas", "Transportadoras, productos, puertos y peso"]
+    ["inicio", "Inicio"],
+    ["ordenes", "Órdenes"],
+    ["descargues", "Descargues"],
+    ["cargues", "Cargues"],
+    ["estado", "Estado de orden"],
+    ["consulta", "Consulta"],
+    ["resumen", "Resumen del mes"],
+    ["listas", "Listas"],
+    ["conductores", "Conductores"]
   ];
 
   var S = {
@@ -105,22 +106,56 @@
     var code = e && e.code;
     if (code === "invalid_argument" || code === "not_granted" || code === "revoked" || code === "42501") {
       S.ro = true;
-      banner("Estás en modo lectura. Para editar, pide que autoricen tu correo.", "warn");
+      banner("Está en modo lectura. Para editar, pida que autoricen su correo.", "warn");
     } else {
-      toast("No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.");
+      toast("No se pudo guardar. Revise su conexión e inténtelo de nuevo.");
     }
     refreshSync(); renderCurrent(true);
   }
   function patch(coll, id, data) {
     if (S.ro || !S.db) return Promise.resolve();
-    return enqueue(coll + "/" + id, function () { return S.db.doc(coll + "/" + id).update(data); }).catch(onWriteError);
+    var pr = enqueue(coll + "/" + id, function () { return S.db.doc(coll + "/" + id).update(data); }).catch(onWriteError);
+    if (coll === "ordenes") pr.then(pasarReportes).then(llenarCargues);
+    return pr;
   }
   function nextOrd(arr) { return arr.reduce(function (m, r) { return Math.max(m, r.ord || 0); }, 0) + 1; }
   function create(coll, data) {
     if (S.ro || !S.db) return Promise.resolve();
     var arr = S[coll], ref = S.db.collection(coll).doc();
     var body = Object.assign({ ord: nextOrd(arr) }, data);
-    return enqueue(coll + "/" + ref.id, function () { return ref.set(body); }).catch(onWriteError);
+    var pr = enqueue(coll + "/" + ref.id, function () { return ref.set(body); }).catch(onWriteError);
+    if (coll === "ordenes") pr.then(pasarReportes).then(llenarCargues);
+    return pr;
+  }
+  /* Cargues programados antes de registrar su orden: al registrarla se llenan los campos que estén vacíos. */
+  function llenarCargues() {
+    if (S.ro || !S.db) return;
+    S.cargues.forEach(function (c) {
+      if (typeof c.orden !== "number" || (c.transportadora && c.producto && c.puerto && c.lote)) return;
+      var a = Lg.datosCargue(c.orden, S.ordenes, S.cargues, LST().productos); if (!a) return;
+      var p = {}; Object.keys(a).forEach(function (k) { if (!c[k] && a[k]) p[k] = a[k]; });
+      if (Object.keys(p).length) patch("cargues", c.id, p);
+    });
+  }
+  /* Pasa a Descargues los carros de los reportes de puerto cuya orden ya está registrada. */
+  var pasados = new Set(), ultimoPase = 0;
+  function mensajePase() {
+    return ultimoPase ? (ultimoPase === 1 ? "Pasó 1 carro" : "Pasaron " + ultimoPase + " carros") + " de los reportes de puertos a Descargues."
+      : Object.keys(LST().reportes || {}).length ? "Aún no hay carros de esta orden en los reportes de puertos; pasarán cuando cargue el reporte que los traiga."
+      : "No hay reportes de puertos cargados: cárguelos en Descargues → Reportes de puertos para que sus carros pasen.";
+  }
+  function pasarReportes() {
+    ultimoPase = 0;
+    if (S.ro || !S.db) return;
+    var nuevos = Lg.descarguesPorPasar(LST().reportes, S.descargues, S.ordenes, LST().equivalencias);
+    ultimoPase = nuevos.length;
+    if (!nuevos.length) return;
+    var base = nextOrd(S.descargues);
+    nuevos.forEach(function (d, i) {
+      create("descargues", Object.assign({ ord: base + i, ptm: "", tis: "", turno: null, fechaDescargue: "", hora: "", remesa: "", conductor: "" }, d));
+    });
+    nuevos.forEach(function (d) { pasados.add(d.placa + "|" + d.salida); });
+    toast(nuevos.length === 1 ? "Se pasó 1 carro del reporte del puerto a Descargues." : "Se pasaron " + nuevos.length + " carros de los reportes de puerto a Descargues.");
   }
   function removeRow(coll, id, data) {
     if (S.ro || !S.db) return;
@@ -133,7 +168,9 @@
   function saveListas(p) {
     if (S.ro || !S.db) return Promise.resolve();
     var ref = S.db.doc("config/listas");
-    return enqueue("config/listas", function () { return S.listas ? ref.update(p) : ref.set(Object.assign({ kilosPorVehiculo: 35000, transportadoras: [], productos: [], puertos: [], equivalencias: [] }, p)); }).catch(onWriteError);
+    var pr = enqueue("config/listas", function () { return S.listas ? ref.update(p) : ref.set(Object.assign({ kilosPorVehiculo: 35000, transportadoras: [], productos: [], puertos: [], equivalencias: [] }, p)); }).catch(onWriteError);
+    if (p.equivalencias) pr.then(pasarReportes);
+    return pr;
   }
 
   /* ---------- tabla editable ---------- */
@@ -201,8 +238,11 @@
           }
           if (force || document.activeElement !== node) node.value = cur;
           if (cur !== "" && opts.indexOf(cur) === -1) cls += " bad";
-        } else if (force || document.activeElement !== node) {
-          node.value = disp(c, d[c.key]);
+        } else if (force || document.activeElement !== node || node.value === node._shown) {
+          /* Con el cursor encima solo se respeta lo que el usuario está escribiendo; si no ha escrito, se muestra el dato nuevo
+             (el lote que llena la orden, los kilos al cambiar los vehículos). Una cifra en edición va sin puntos de miles. */
+          var raw = d[c.key], ed = document.activeElement === node && c.type === "num";
+          node.value = node._shown = ed ? (raw == null || raw === "" ? "" : String(raw).replace(".", ",")) : disp(c, raw);
         }
         cell.td.className = cls;
       });
@@ -249,13 +289,13 @@
     tbody.addEventListener("change", function (ev) {
       var x = cellOf(ev); if (!x || !x.d || x.c.type === "computed") return;
       var v = parse(x.c, x.node, x.d);
-      if (v === undefined) { toast("Escribe un número en " + x.c.label + "."); update(true); return; }
+      if (v === undefined) { toast("Escriba un número en " + x.c.label + "."); update(true); return; }
       if (v === x.d[x.c.key] || (v === "" && x.d[x.c.key] == null)) return;
       o.onEdit(x.id, x.c.key, v, x.d);
     });
     tbody.addEventListener("focusin", function (ev) {
       var x = cellOf(ev); if (!x || !x.d || x.c.type !== "num") return;
-      var v = x.d[x.c.key]; x.node.value = (v == null || v === "") ? "" : String(v).replace(".", ",");
+      var v = x.d[x.c.key]; x.node.value = x.node._shown = (v == null || v === "") ? "" : String(v).replace(".", ",");
       x.node.select();
     });
     tbody.addEventListener("focusout", function (ev) {
@@ -347,16 +387,8 @@
       if (t[2]) d.appendChild(el("small", null, t[2]));
       tiles.appendChild(d); tileEls[t[0]] = b;
     });
-    var menuP = el("div", "panel"); menuP.appendChild(el("h2", null, "Menú"));
-    var menu = el("div", "menu"); menu.style.padding = "12px"; menuP.appendChild(menu);
-    NAV.slice(1).forEach(function (n) {
-      var b = el("button", "menu-card"); b.type = "button";
-      b.appendChild(el("h3", null, n[1])); b.appendChild(el("p", null, n[2])); b.appendChild(el("i", null, "Abrir ▸"));
-      b.addEventListener("click", function () { location.hash = n[0]; });
-      menu.appendChild(b);
-    });
     var al = el("div", "panel"); al.appendChild(el("h2", null, "Requiere atención")); var ul = el("ul", "alerts"); al.appendChild(ul);
-    root.appendChild(al); root.appendChild(menuP);
+    root.appendChild(al);
     return {
       update: function () {
         var d = derived(), est = d.est, t = todayIso(), pre = t.slice(0, 7);
@@ -375,6 +407,8 @@
         items.push([est.enProceso, "órdenes en proceso", "", "estado"]);
         items.push([est.pendientes, "órdenes pendientes, sin ningún carro recibido", est.pendientes ? "warn" : "ok", "estado"]);
         ul.textContent = "";
+        items = items.filter(function (it) { return it[0] > 0; });
+        if (!items.length) ul.appendChild(el("li", "none", "No hay nada pendiente: todas las órdenes y descargues cuadran."));
         items.forEach(function (it) {
           var li = el("li"); li.appendChild(el("span", "n " + it[2], fmtN(it[0]))); li.appendChild(el("span", "t", it[1]));
           var b = el("button", "btn sm", "Ver"); b.type = "button";
@@ -386,9 +420,9 @@
   };
 
   views.cargues = function (root) {
-    root.appendChild(head("Cargues", "Escriba en los cuadros de cada día. Los kilos se calculan solos (vehículos × kilos por vehículo); si no son carros completos, escriba encima los kilos reales.").el);
+    root.appendChild(head("Cargues", "En cada fila escriba la orden y los vehículos: transportadora, producto, lote y puerto salen de la orden, y los kilos se calculan solos (vehículos × kilos por vehículo). Si no son carros completos, escriba encima los kilos reales.").el);
     var bar = el("div", "weekbar"), left = el("div", "tools"), lbl = el("div", "lbl");
-    var prev = el("button", "btn", "◂ Semana anterior"), next = el("button", "btn", "Semana siguiente ▸"), hoy = el("button", "btn", "Esta semana");
+    var prev = el("button", "btn", "Semana anterior"), next = el("button", "btn", "Semana siguiente"), hoy = el("button", "btn", "Esta semana");
     [prev, next, hoy].forEach(function (b) { b.type = "button"; });
     var wf = el("label", "field", "Lunes de la semana"), wi = el("input"); wi.type = "date"; wf.appendChild(wi);
     left.appendChild(prev); left.appendChild(wf); left.appendChild(next); left.appendChild(hoy);
@@ -421,6 +455,8 @@
           var p = {}; p[key] = val;
           if (key === "veh") { if (!d.kilosManual) p.kilos = val * kpv(); }
           if (key === "kilos") p.kilosManual = val !== (Number(d.veh) || 0) * kpv();
+          /* Al escribir la orden, el resto sale de ella; si no está registrada, se llena cuando la registren. */
+          if (key === "orden") Object.assign(p, Lg.datosCargue(val, S.ordenes, S.cargues, LST().productos) || {});
           patch("cargues", id, p);
         },
         onDelete: function (id, d) { removeRow("cargues", id, d); }
@@ -496,8 +532,12 @@
   views.ordenes = function (root) {
     root.appendChild(head("Órdenes", "Registre cada orden con su motonave y kilos. Con estos datos se asignan solos los descargues.").el);
     var tools = el("div", "tools"), search = el("input", "search"), add = el("button", "btn primary", "+ Orden"), cnt = el("span");
+    var img = el("button", "btn", "Leer orden desde imagen"), fi = el("input");
     search.type = "search"; search.placeholder = "Buscar orden, motonave, transportadora…"; search.setAttribute("aria-label", "Buscar en órdenes"); add.type = "button";
-    tools.appendChild(search); tools.appendChild(add); tools.appendChild(el("span", "grow")); tools.appendChild(cnt); root.appendChild(tools);
+    img.type = "button"; img.title = "También puede pegar la captura con Ctrl + V"; fi.type = "file"; fi.accept = "image/*"; fi.hidden = true;
+    img.addEventListener("click", function () { fi.click(); });
+    fi.addEventListener("change", function () { var f = fi.files[0]; fi.value = ""; if (f) leerOrden(f); });
+    tools.appendChild(search); tools.appendChild(add); tools.appendChild(img); tools.appendChild(fi); tools.appendChild(el("span", "grow")); tools.appendChild(cnt); root.appendChild(tools);
     search.addEventListener("input", function () { S.oq = search.value; grid.resetPage(); renderCurrent(); });
     add.addEventListener("click", function () {
       create("ordenes", { orden: null, puerto: "", producto: "", motonave: "", bl: "", importacion: "", transportadora: "", kilos: 0, vehiculos: 0, obs: "" });
@@ -526,7 +566,11 @@
       onEdit: function (id, key, val, d) {
         var p = {}; p[key] = val;
         if (key === "vehiculos" && (!d.kilos || d.kilos === (Number(d.vehiculos) || 0) * kpv())) p.kilos = val * kpv();
-        patch("ordenes", id, p);
+        var o = Object.assign({}, d, p), clave = ["orden", "puerto", "motonave", "bl", "transportadora", "vehiculos"];
+        patch("ordenes", id, p).then(function () {
+          /* Con los datos clave completos, decir qué pasó con sus carros (igual que al guardar desde imagen). */
+          if (clave.indexOf(key) > -1 && clave.every(function (k) { return o[k] != null && o[k] !== "" && o[k] !== 0; })) toast("Orden " + o.orden + ": " + mensajePase());
+        });
       },
       onDelete: function (id, d) { removeRow("ordenes", id, d); }
     });
@@ -536,12 +580,13 @@
   views.descargues = function (root) {
     root.appendChild(head("Descargues", "Carros recibidos. La orden (RIP) se asigna sola según puerto, motonave, BL y transportadora, por fecha de salida y respetando los vehículos de cada orden.").el);
     var f = el("div", "filters"); root.appendChild(f);
-    var fq = el("label", "field", "Buscar"), si = el("input"); si.type = "search"; si.placeholder = "Placa, conductor, motonave…"; fq.appendChild(si);
+    var fq = el("label", "field", "Buscar"), si = el("input"); si.type = "search"; si.placeholder = "Placa, cédula, conductor, motonave…"; fq.appendChild(si);
     var fe = selectField("Orden asignada", "d-estado", function () { return ["SIN ORDEN", "EXCEDE ORDEN"]; }, function () { return S.dq.estado; }, function (v) { S.dq.estado = v; grid.resetPage(); }, "Todas");
     var fu = selectField("Puerto", "d-puerto", function () { return LST().puertos; }, function () { return S.dq.puerto; }, function (v) { S.dq.puerto = v; grid.resetPage(); }, "Todos");
     var ob = el("button", "btn", "Recientes primero"); ob.type = "button";
     var add = el("button", "btn primary", "+ Descargue"); add.type = "button";
-    f.appendChild(fq); f.appendChild(fe.el); f.appendChild(fu.el); f.appendChild(ob); f.appendChild(add);
+    var rp = el("button", "btn", "Reportes de puertos"); rp.type = "button"; rp.addEventListener("click", dialogoReportes);
+    f.appendChild(fq); f.appendChild(fe.el); f.appendChild(fu.el); f.appendChild(ob); f.appendChild(add); f.appendChild(rp);
     si.addEventListener("input", function () { S.dq.q = si.value; grid.resetPage(); renderCurrent(); });
     ob.addEventListener("click", function () { S.dq.recientes = !S.dq.recientes; renderCurrent(); });
     add.addEventListener("click", function () {
@@ -571,19 +616,34 @@
         { key: "motonave", label: "Motonave", type: "text", w: 170 },
         { key: "bl", label: "BL", type: "text", w: 60 },
         { key: "remesa", label: "Remesa", type: "text", w: 100 },
+        { key: "cc", label: "C.C. conductor", type: "text", w: 120, cls: function (d) { return d.cc && !conductores()[d.cc] ? "bad" : ""; } },
         { key: "conductor", label: "Conductor", type: "text", w: 240 }
-      ],
+      ].concat(COND_COLS.map(function (c) {
+        /* Se leen de Conductores con la cédula del descargue: si el dato cambia allá, se ve cambiado aquí. */
+        return { key: "_c_" + c[0], label: c[1], type: "computed", w: c[2] === "date" ? 110 : 100,
+          cls: c[3] ? function (d) { return vencido((conductores()[d.cc] || {})[c[0]]) ? "bad" : ""; } : null,
+          render: function (d, node) { var v = (conductores()[d.cc] || {})[c[0]] || ""; node.textContent = c[2] === "date" ? (Lg.ddmmyyyy(v) || v) : v; } };
+      })),
       getRows: function () {
         var q = S.dq.q.trim().toLowerCase(), rip = derived().rip;
         var rows = S.descargues.filter(function (d) {
           if (S.dq.estado && rip.get(d.id) !== S.dq.estado) return false;
           if (S.dq.puerto && String(d.puerto).replace(/ /g, "").toUpperCase() !== S.dq.puerto.replace(/ /g, "").toUpperCase()) return false;
-          return !q || [d.placa, d.conductor, d.motonave, d.transportadora, d.articulo, d.bl, d.remesa, rip.get(d.id)].join(" ").toLowerCase().indexOf(q) > -1;
+          return !q || [d.placa, d.cc, d.conductor, d.motonave, d.transportadora, d.articulo, d.bl, d.remesa, rip.get(d.id)].join(" ").toLowerCase().indexOf(q) > -1;
         });
         if (S.dq.recientes) rows = rows.slice().reverse();
         return rows.map(function (d) { return { id: d.id, d: d }; });
       },
-      onEdit: function (id, key, val) { var p = {}; p[key] = val; patch("descargues", id, p); },
+      onEdit: function (id, key, val) {
+        var p = {}; p[key] = val;
+        if (key === "cc") {
+          p.cc = window.ExcelImport.cedula(val) || String(val || "").trim();
+          var c = conductores()[p.cc];
+          if (c && c.nombre) p.conductor = c.nombre;
+          else if (p.cc) toast("La cédula " + p.cc + " no está en Conductores. Cárguela desde un Excel en Conductores.");
+        }
+        patch("descargues", id, p);
+      },
       onDelete: function (id, d) { removeRow("descargues", id, d); }
     });
     return {
@@ -591,10 +651,65 @@
         if (document.activeElement !== si) si.value = S.dq.q;
         fe.sync(); fu.sync(); ob.textContent = S.dq.recientes ? "Recientes primero" : "Antiguos primero";
         var sin = 0, exc = 0; derived().rip.forEach(function (v) { if (v === "SIN ORDEN") sin++; else if (v === "EXCEDE ORDEN") exc++; });
-        info.textContent = fmtN(S.descargues.length) + " descargues · " + sin + " sin orden · " + exc + " exceden su orden";
+        info.textContent = fmtN(S.descargues.length) + " descargues · " + sin + " sin orden · " + exc + " exceden su orden" +
+          (window.SBDB && window.SBDB.faltaColumna && window.SBDB.faltaColumna("cc") ? " · Falta crear la columna cc en Supabase: la cédula no se está guardando (vea el README)." : "");
         grid.update(force);
       }
     };
+  };
+
+  /* ---------- conductores: se cargan desde Excel y se consultan por cédula en Descargues ---------- */
+  var COND_COLS = [
+    ["nacimiento", "Nacimiento", "date"], ["sangre", "Tipo de sangre", "text"], ["placa", "Placa", "text"],
+    ["soat", "Vto SOAT", "date", 1], ["tecno", "Vto tecnomecánica", "date", 1], ["licencia", "Vto licencia", "date", 1], ["arl", "Vto ARL", "date", 1],
+    ["marca", "Marca", "text"], ["modelo", "Modelo", "text"], ["color", "Color", "text"], ["celular", "Celular", "text"]
+  ];
+  function conductores() { return LST().conductores || {}; }
+  function vencido(v) { return /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) && v < todayIso(); }
+  function guardarConductores(obj) { return saveListas({ conductores: obj }); }
+  views.conductores = function (root) {
+    root.appendChild(head("Conductores", "Cargue Excel con la columna C.C conductor (el de descargues o el mensual): los conductores se suman a esta lista y, si la cédula ya existe, se actualizan sus datos. En Descargues basta escribir la cédula. Los vencimientos ya pasados salen en rojo.").el);
+    var tools = el("div", "tools"), search = el("input", "search"), imp = el("button", "btn primary", "Agregar Excel de conductores"), fi = el("input"), cnt = el("span"), q = "";
+    search.type = "search"; search.placeholder = "Buscar cédula, nombre, placa…"; search.setAttribute("aria-label", "Buscar conductores");
+    imp.type = "button"; fi.type = "file"; fi.accept = ".xlsx,.xlsm,.xls"; fi.hidden = true;
+    tools.appendChild(search); tools.appendChild(imp); tools.appendChild(fi); tools.appendChild(el("span", "grow")); tools.appendChild(cnt); root.appendChild(tools);
+    search.addEventListener("input", function () { q = search.value.trim().toLowerCase(); grid.resetPage(); renderCurrent(); });
+    imp.addEventListener("click", function () { if (S.ro) { toast("Está en modo lectura."); return; } fi.click(); });
+    fi.addEventListener("change", function () {
+      var f = fi.files[0]; fi.value = ""; if (!f) return;
+      f.arrayBuffer().then(function (buf) {
+        var r = window.ExcelImport.parseConductores(window.XLSX, buf), obj = Object.assign({}, conductores()), nuevos = 0, act = 0;
+        r.conductores.forEach(function (c) { if (obj[c.cc]) act++; else nuevos++; obj[c.cc] = window.ExcelImport.unirConductor(obj[c.cc], c); });
+        return guardarConductores(obj).then(function () {
+          toast(f.name + ": " + nuevos + (nuevos === 1 ? " conductor nuevo" : " conductores nuevos") + " y " + act + " actualizados" + (r.errores ? "; " + r.errores + " filas con error (#REF!) no se leyeron." : "."));
+        });
+      }).catch(function (e) { toast((e && e.message) || "No se pudo leer el Excel."); });
+    });
+    var grid = Grid({
+      host: root, pageSize: 100, maxH: "66vh", emptyText: "No hay conductores. Use Agregar Excel de conductores.",
+      cols: [{ key: "cc", label: "C.C. conductor", type: "text", w: 120 }, { key: "nombre", label: "Nombre", type: "text", upper: true, w: 240 }].concat(
+        COND_COLS.map(function (c) { return { key: c[0], label: c[1], type: c[2], w: c[2] === "date" ? 140 : 110, cls: c[3] ? function (d) { return vencido(d[c[0]]) ? "bad" : ""; } : null }; })),
+      getRows: function () {
+        var o = conductores();
+        return Object.keys(o).sort(function (a, b) { return String(o[a].nombre || "").localeCompare(String(o[b].nombre || "")); })
+          .filter(function (k) { var c = o[k]; return !q || [c.cc, c.nombre, c.placa, c.celular].join(" ").toLowerCase().indexOf(q) > -1; })
+          .map(function (k) { return { id: k, d: o[k] }; });
+      },
+      onEdit: function (id, key, val) {
+        var obj = Object.assign({}, conductores()), c = Object.assign({}, obj[id]);
+        if (key === "cc") {
+          var nc = window.ExcelImport.cedula(val); if (!nc) { toast("Escriba una cédula válida (solo números)."); renderCurrent(true); return; }
+          if (nc !== id && obj[nc]) { toast("La cédula " + nc + " ya está en la lista."); renderCurrent(true); return; }
+          delete obj[id]; c.cc = nc; obj[nc] = c;
+        } else { c[key] = val; obj[id] = c; }
+        guardarConductores(obj);
+      },
+      onDelete: function (id) {
+        var obj = Object.assign({}, conductores()), prev = obj[id]; delete obj[id]; guardarConductores(obj);
+        toast("Conductor eliminado.", "Deshacer", function () { var b = Object.assign({}, conductores()); b[id] = prev; guardarConductores(b); });
+      }
+    });
+    return { update: function (force) { if (document.activeElement !== search) search.value = q; cnt.textContent = fmtN(Object.keys(conductores()).length) + " conductores"; grid.update(force); } };
   };
 
   views.estado = function (root) {
@@ -616,9 +731,9 @@
       { label: "Producto", get: function (r) { return r.producto; } },
       { label: "Motonave", get: function (r) { return r.motonave; } },
       { label: "Transportadora", get: function (r) { return r.transportadora; } },
-      { label: "Carros pedidos", align: "r", get: function (r) { return fmtN(r.pedidos); } },
-      { label: "Carros que llegaron", align: "r", get: function (r) { return fmtN(r.llegaron); } },
-      { label: "Kilos que llegaron", align: "r", get: function (r) { return fmtN(r.kilos); } },
+      { label: "Pedidos", align: "r", get: function (r) { return fmtN(r.pedidos); } },
+      { label: "Llegaron", align: "r", get: function (r) { return fmtN(r.llegaron); } },
+      { label: "Kilos recibidos", align: "r", get: function (r) { return fmtN(r.kilos); } },
       { label: "Faltan", align: "r", get: function (r) { return fmtN(r.faltan); } },
       { label: "Avance", get: function (r) {
           var w = el("div", "bar-wrap"), b = el("div", "bar"), i = el("i"), pc = r.pedidos ? Math.min(100, Math.round(r.llegaron / r.pedidos * 100)) : 0;
@@ -684,7 +799,7 @@
     kp.appendChild(kf.el); root.appendChild(kp);
     kf.input.addEventListener("input", function () {}); /* guarda al salir del campo */
     kf.input.addEventListener("change", function () {
-      var n = Lg.parseNum(kf.input.value); if (typeof n !== "number" || n <= 0) { toast("Escribe un número mayor que cero."); return; }
+      var n = Lg.parseNum(kf.input.value); if (typeof n !== "number" || n <= 0) { toast("Escriba un número mayor que cero."); return; }
       saveListas({ kilosPorVehiculo: n });
     });
     var wrap = el("div", "lists"); root.appendChild(wrap);
@@ -778,20 +893,30 @@
     NAV.forEach(function (n) {
       var a = el("a", null, n[1]); a.href = "#" + n[0]; a.dataset.v = n[0]; nav.appendChild(a);
     });
-    var ex = el("a", null, "Descargar Excel"); ex.href = "#"; ex.style.marginTop = "10px"; ex.style.border = "1px solid rgba(255,255,255,.3)";
-    ex.addEventListener("click", function (e) { e.preventDefault(); exportXlsx(); }); nav.appendChild(ex);
+    var acts = el("div", "acts"); nav.after(acts);
+    /* Tema claro (Italcol) u oscuro; se recuerda en este navegador. */
+    var tm = el("a"); tm.href = "#";
+    function temaActual() { return document.documentElement.getAttribute("data-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); }
+    function rotular() { tm.textContent = temaActual() === "dark" ? "Modo claro" : "Modo oscuro"; }
+    tm.addEventListener("click", function (e) {
+      e.preventDefault(); var t = temaActual() === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", t); try { localStorage.setItem("tema", t); } catch (er) {} rotular();
+    });
+    rotular(); acts.appendChild(tm);
+    var ex = el("a", null, "Descargar Excel"); ex.href = "#";
+    ex.addEventListener("click", function (e) { e.preventDefault(); exportXlsx(); }); acts.appendChild(ex);
     if (window.SBDB && !(window.claude && window.claude.use)) {
-      var im = el("a", null, "Agregar Excel"); im.href = "#"; im.style.border = "1px solid rgba(255,255,255,.3)"; im.style.marginTop = "6px";
+      var im = el("a", null, "Agregar Excel"); im.href = "#";
       var fi = document.createElement("input"); fi.type = "file"; fi.accept = ".xlsx,.xlsm,.xls"; fi.hidden = true;
-      im.addEventListener("click", function (e) { e.preventDefault(); if (S.ro) { toast("Estás en modo lectura."); return; } fi.click(); });
+      im.addEventListener("click", function (e) { e.preventDefault(); if (S.ro) { toast("Está en modo lectura."); return; } fi.click(); });
       fi.addEventListener("change", function () { var f = fi.files[0]; fi.value = ""; if (f) agregarExcel(f); });
-      nav.appendChild(im); document.body.appendChild(fi);
-      var so = el("a", null, "Cerrar sesión"); so.href = "#"; so.style.border = "1px solid rgba(255,255,255,.3)"; so.style.marginTop = "6px"; so.addEventListener("click", function (e) { e.preventDefault(); window.SBDB.signOut(); }); nav.appendChild(so); }
+      acts.appendChild(im); document.body.appendChild(fi);
+      var so = el("a", null, "Cerrar sesión"); so.href = "#"; so.addEventListener("click", function (e) { e.preventDefault(); window.SBDB.signOut(); }); acts.appendChild(so); }
   }
 
   /* ---------- agregar un Excel nuevo (reemplaza todo y mantiene las órdenes que siguen abiertas) ---------- */
   function agregarExcel(file) {
-    if (!window.XLSX || !window.ExcelImport) { toast("No cargó la librería de Excel. Recarga la página."); return; }
+    if (!window.XLSX || !window.ExcelImport) { toast("No cargó la librería de Excel. Recargue la página."); return; }
     toast("Leyendo " + file.name + "…");
     file.arrayBuffer().then(function (buf) {
       var parsed = window.ExcelImport.parse(window.XLSX, buf);
@@ -800,27 +925,25 @@
     }).catch(function (e) { toast((e && e.message) || "No se pudo leer el Excel."); });
   }
   function dialogoImportar(nombre, plan) {
-    var ov = el("div"); ov.style.cssText = "position:fixed;inset:0;z-index:60;background:rgba(15,25,45,.55);display:flex;align-items:center;justify-content:center;padding:16px";
-    var box = el("div"); box.style.cssText = "background:#fff;color:#1F3864;border-radius:12px;max-width:640px;width:100%;max-height:90vh;overflow:auto;padding:22px;font-family:Barlow,system-ui,sans-serif";
-    function p(t, b) { var x = el("p", null, t); x.style.cssText = "margin:0 0 10px;font-size:14px;line-height:1.45" + (b ? ";font-weight:600" : ""); box.appendChild(x); return x; }
-    var h = el("h2", null, "Agregar Excel: " + nombre); h.style.cssText = "margin:0 0 12px;font-size:20px"; box.appendChild(h);
+    var ov = el("div", "dlg-ov"), box = el("div", "dlg dlg-narrow");
+    function p(t, b) { var x = el("p", "dlg-p" + (b ? " b" : ""), t); box.appendChild(x); return x; }
+    box.appendChild(el("h2", null, "Agregar Excel: " + nombre));
     p("Se van a reemplazar TODAS las tablas con la información del Excel.");
-    var t = el("table"); t.style.cssText = "border-collapse:collapse;font-size:13px;margin:0 0 12px;width:100%";
+    var t = el("table", "dlg-table");
     [["", "Ahora en el panel", "Quedará"], ["Órdenes", plan.antes.ordenes, plan.despues.ordenes], ["Cargues", plan.antes.cargues, plan.despues.cargues], ["Descargues", plan.antes.descargues, plan.despues.descargues]].forEach(function (r, i) {
-      var tr = el("tr"); r.forEach(function (c) { var td = el(i ? "td" : "th", null, String(c)); td.style.cssText = "border:1px solid #DDEBF7;padding:5px 8px;text-align:left"; tr.appendChild(td); }); t.appendChild(tr);
+      var tr = el("tr"); r.forEach(function (c) { tr.appendChild(el(i ? "td" : "th", null, String(c))); }); t.appendChild(tr);
     });
     box.appendChild(t);
     p("Del Excel entran " + plan.nuevasOrdenes + " órdenes y " + plan.nuevosDescargues + " descargues.");
     if (plan.carry.length) {
       p("Se mantienen " + plan.carry.length + " órdenes del mes anterior que siguen abiertas (con " + plan.carryDescargues + " descargues ya recibidos), porque no vienen en el Excel nuevo:", true);
-      var ul = el("ul"); ul.style.cssText = "margin:0 0 12px;padding-left:20px;font-size:13px";
-      plan.carry.forEach(function (c) { ul.appendChild(el("li", null, "Orden " + c.orden + " · " + (c.motonave || "") + " · " + (c.transportadora || "") + " — llegaron " + c.llegaron + " de " + c.pedidos + ", faltan " + c.faltan + " (" + c.estado.toLowerCase() + ")")); });
+      var ul = el("ul", "dlg-list");
+      plan.carry.forEach(function (c) { ul.appendChild(el("li", null, "Orden " + c.orden + " · " + (c.motonave || "") + " · " + (c.transportadora || "") + ": llegaron " + c.llegaron + " de " + c.pedidos + ", faltan " + c.faltan + " (" + c.estado.toLowerCase() + ")")); });
       box.appendChild(ul);
     } else p("No hay órdenes abiertas que arrastrar: todas las pendientes ya vienen en el Excel o están completas.");
     p("Antes de reemplazar se descarga una copia en Excel de lo que hay ahora.");
-    var row = el("div"); row.style.cssText = "display:flex;gap:10px;justify-content:flex-end;margin-top:14px";
-    function btn(txt, bg, fg) { var b = el("button", null, txt); b.style.cssText = "padding:10px 16px;border-radius:8px;border:1px solid #2E75B6;font-size:14px;font-weight:600;cursor:pointer;background:" + bg + ";color:" + fg; row.appendChild(b); return b; }
-    var no = btn("Cancelar", "#fff", "#2E75B6"), si = btn("Reemplazar todo", "#2E75B6", "#fff");
+    var row = el("div", "dlg-actions"), no = el("button", "btn", "Cancelar"), si = el("button", "btn primary", "Reemplazar todo");
+    no.type = si.type = "button"; row.appendChild(no); row.appendChild(si);
     no.addEventListener("click", function () { ov.remove(); });
     si.addEventListener("click", async function () {
       si.disabled = no.disabled = true; si.textContent = "Cargando…";
@@ -828,15 +951,175 @@
         try { await exportXlsx(); } catch (e) {}
         var n = await window.SBDB.replaceAll(plan.result);
         ov.remove(); S.ver++; schedule(); toast("Listo: se cargaron " + n + " registros.");
-      } catch (e) { ov.remove(); toast("No se pudo cargar el Excel. Se descargó una copia de lo anterior; revisa tu conexión e inténtalo de nuevo."); }
+      } catch (e) { ov.remove(); toast("No se pudo cargar el Excel. Se descargó una copia de lo anterior; revise su conexión e inténtelo de nuevo."); }
     });
     box.appendChild(row); ov.appendChild(box); document.body.appendChild(ov);
+  }
+
+  /* ---------- leer una orden desde la captura del correo (OCR en el navegador, la imagen no sale del equipo) ---------- */
+  var ocrWorker = null;
+  function cargarOcr() {
+    if (ocrWorker) return ocrWorker;
+    ocrWorker = new Promise(function (ok, bad) {
+      var sc = document.createElement("script");
+      sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+      sc.onload = function () {
+        window.Tesseract.createWorker("spa", 1, { langPath: "https://cdn.jsdelivr.net/npm/@tesseract.js-data/spa@1.0.0/4.0.0_best_int" })
+          .then(function (w) { return w.setParameters({ tessedit_pageseg_mode: "11" }).then(function () { return w; }); }).then(ok, bad);
+      };
+      sc.onerror = bad; document.head.appendChild(sc);
+    });
+    ocrWorker.catch(function () { ocrWorker = null; });
+    return ocrWorker;
+  }
+  /* Al doble de tamaño, en grises y sin las líneas de la tabla: así el OCR sí lee los kilos y el número de orden. */
+  function prepararImagen(url) {
+    return new Promise(function (ok, bad) {
+      var im = new Image(); im.onerror = bad;
+      im.onload = function () {
+        var c = document.createElement("canvas"), W = c.width = im.width * 2, H = c.height = im.height * 2, x = c.getContext("2d");
+        x.imageSmoothingQuality = "high"; x.drawImage(im, 0, 0, W, H);
+        var d = x.getImageData(0, 0, W, H), p = d.data, L = 60, i, y, k, r, xx;
+        for (i = 0; i < p.length; i += 4) p[i] = p[i + 1] = p[i + 2] = .299 * p[i] + .587 * p[i + 1] + .114 * p[i + 2];
+        function dark(j) { return p[j * 4] < 140; }
+        var wipe = [];
+        for (y = 0; y < H; y++) for (r = 0, xx = 0; xx <= W; xx++) { if (xx < W && dark(y * W + xx)) r++; else { if (r > L) for (k = xx - r; k < xx; k++) wipe.push(y * W + k); r = 0; } }
+        for (xx = 0; xx < W; xx++) for (r = 0, y = 0; y <= H; y++) { if (y < H && dark(y * W + xx)) r++; else { if (r > L) for (k = y - r; k < y; k++) wipe.push(k * W + xx); r = 0; } }
+        wipe.forEach(function (j) { p[j * 4] = p[j * 4 + 1] = p[j * 4 + 2] = 255; });
+        x.putImageData(d, 0, 0); ok(c);
+      };
+      im.src = url;
+    });
+  }
+  function leerOrden(file) {
+    if (S.ro) { toast("Está en modo lectura."); return; }
+    var url = URL.createObjectURL(file);
+    toast("Leyendo la imagen… la primera vez tarda un poco más.");
+    Promise.all([cargarOcr(), prepararImagen(url)]).then(function (r) { return r[0].recognize(r[1]); })
+      .then(function (res) { $("toast").hidden = true; var o = Lg.parseOrdenOcr(res.data.text, LST()); dialogoOrden(o, url, completarOrden(o)); })
+      .catch(function () { URL.revokeObjectURL(url); toast("No se pudo leer la imagen. Revise su conexión o registre la orden a mano."); });
+  }
+  document.addEventListener("paste", function (e) {
+    if (S.view !== "ordenes" || document.querySelector(".dlg-ov")) return;
+    var it = Array.prototype.find.call((e.clipboardData || {}).items || [], function (x) { return x.type.indexOf("image/") === 0; });
+    if (it) { e.preventDefault(); leerOrden(it.getAsFile()); }
+  });
+  /* Completa con lo que ya hay en el panel lo que la captura no trae o trae distinto. Devuelve avisos para el usuario. */
+  function completarOrden(o) {
+    var notas = [];
+    if (!o.puerto && o.orden != null) {
+      var c = S.cargues.filter(function (x) { return x.orden === o.orden && x.puerto; })[0];
+      if (c) { o.puerto = c.puerto; notas.push("Puerto tomado de Cargues, donde la orden " + o.orden + " está programada en " + c.puerto + "."); }
+    }
+    if (o.motonave) {
+      var known = {};
+      S.ordenes.forEach(function (x) { if (x.motonave) known[String(x.motonave).toUpperCase().trim()] = 1; });
+      S.descargues.forEach(function (x) { if (x.motonave) known[String(x.motonave).split(":")[0].toUpperCase().trim()] = 1; });
+      if (!known[o.motonave]) {
+        var k = Lg.closest(o.motonave, Object.keys(known), 2);
+        if (k) { notas.push("La captura dice " + o.motonave + "; se usó " + k + ", como aparece en Órdenes o Descargues, para que los carros se asignen a esta orden."); o.motonave = k; }
+      }
+    }
+    return notas;
+  }
+  function dialogoOrden(o, url, notas) {
+    var ov = el("div", "dlg-ov"), box = el("form", "dlg"), grid = el("div", "dlg-grid"), F = {};
+    box.appendChild(el("h2", null, "Nueva orden desde imagen"));
+    box.appendChild(el("p", "help", "Revise los datos contra la captura y corrija lo que haga falta. Los campos en rojo no se pudieron leer."));
+    var body = el("div", "dlg-body"), pic = el("img"); pic.src = url; pic.alt = "Captura de la orden"; body.appendChild(pic); body.appendChild(grid); box.appendChild(body);
+    function field(key, label, kind, opts) {
+      var f = el("label", "field", label), i = el(kind === "select" ? "select" : "input");
+      if (kind === "select") {
+        var list = (opts || []).slice(); if (o[key] && list.indexOf(o[key]) < 0) list.unshift(o[key]);
+        i.appendChild(el("option", null, "")); list.forEach(function (n) { var op = el("option", null, n); op.value = n; i.appendChild(op); });
+      } else if (kind === "num") i.inputMode = "numeric";
+      i.value = o[key] == null || o[key] === 0 ? "" : (kind === "num" && key !== "orden" ? fmtN(o[key]) : String(o[key]));
+      function mark() { f.classList.toggle("miss", key !== "obs" && !i.value.trim()); }
+      i.addEventListener("input", mark); mark();
+      f.appendChild(i); grid.appendChild(f); F[key] = i; return i;
+    }
+    field("orden", "Orden", "num"); field("puerto", "Puerto", "select", LST().puertos); field("producto", "Producto", "select", LST().productos);
+    field("motonave", "Motonave"); field("bl", "BL"); field("importacion", "Importación");
+    field("transportadora", "Transportadora", "select", LST().transportadoras); var kil = field("kilos", "Kilos", "num");
+    o.vehiculos = o.kilos ? Math.ceil(o.kilos / kpv()) : 0; var veh = field("vehiculos", "Vehículos", "num"); field("obs", "Observaciones");
+    kil.addEventListener("input", function () { var n = Lg.parseNum(kil.value); if (typeof n === "number") { veh.value = fmtN(Math.ceil(n / kpv())); veh.dispatchEvent(new Event("input")); } });
+    (notas || []).forEach(function (n) { box.appendChild(el("p", "dlg-note", n)); });
+    var warn = el("p", "dlg-warn"); box.appendChild(warn);
+    function check() { var n = Lg.parseNum(F.orden.value); warn.textContent = typeof n === "number" && derived().ordSet.has(n) ? "La orden " + n + " ya está registrada. Si la guarda, quedará repetida." : ""; }
+    F.orden.addEventListener("input", check); check();
+    var row = el("div", "dlg-actions"), no = el("button", "btn", "Cancelar"), si = el("button", "btn primary", "Guardar orden");
+    no.type = "button"; si.type = "submit"; row.appendChild(no); row.appendChild(si); box.appendChild(row);
+    function close() { ov.remove(); URL.revokeObjectURL(url); }
+    no.addEventListener("click", close);
+    ov.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+    box.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var orden = Lg.parseNum(F.orden.value);
+      if (typeof orden !== "number") { toast("Escriba el número de orden."); F.orden.focus(); return; }
+      var kilos = Lg.parseNum(F.kilos.value), vehiculos = Lg.parseNum(F.vehiculos.value);
+      create("ordenes", { orden: orden, puerto: F.puerto.value, producto: F.producto.value, motonave: F.motonave.value.trim().toUpperCase(), bl: F.bl.value.trim(),
+        importacion: F.importacion.value.trim().toUpperCase(), transportadora: F.transportadora.value, kilos: typeof kilos === "number" ? kilos : 0,
+        vehiculos: typeof vehiculos === "number" ? vehiculos : 0, obs: F.obs.value.trim() }).then(function () { toast("Orden " + orden + " guardada. " + mensajePase()); });
+      close();
+    });
+    ov.appendChild(box); document.body.appendChild(ov); F.orden.focus();
+  }
+
+  /* ---------- reportes semanales de los puertos ---------- */
+  function dialogoReportes() {
+    var ov = el("div", "dlg-ov"), box = el("div", "dlg dlg-narrow"), list = el("div", "rep-list"), fi = el("input"), target = "";
+    fi.type = "file"; fi.accept = ".xls,.xlsx"; fi.hidden = true;
+    box.appendChild(el("h2", null, "Reportes de puertos"));
+    box.appendChild(el("p", "help", "Cargue el Excel de la semana en el puerto que corresponde. Solo se guardan los carros con destino ITALCOL VGR CUCUTA, y cada uno pasa a Descargues cuando su orden está registrada y tiene cupo; los demás esperan aquí."));
+    box.appendChild(list); box.appendChild(fi);
+    var row = el("div", "dlg-actions"), cerrar = el("button", "btn", "Cerrar"); cerrar.type = "button"; row.appendChild(cerrar); box.appendChild(row);
+    function close() { ov.remove(); }
+    cerrar.addEventListener("click", close);
+    ov.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+    function draw() {
+      list.textContent = "";
+      var reps = LST().reportes || {}, esta = Lg.yaEnDescargues(S.descargues), nuestras = new Set(LST().transportadoras);
+      LST().puertos.forEach(function (pu) {
+        var r = reps[pu], it = el("div", "rep"), txt = el("div"), b = el("button", "btn sm", r ? "Cargar otro Excel" : "Cargar Excel");
+        txt.appendChild(el("b", null, pu));
+        if (r) {
+          var esp = (r.filas || []).filter(function (f) { return !pasados.has(f.placa + "|" + f.salida) && !esta(f); });
+          txt.appendChild(el("span", null, r.archivo + " · " + r.fecha + " · " + r.filas.length + " carros · " + (r.filas.length - esp.length) + " en Descargues · " + esp.length + " esperando orden"));
+          var g = {}, otros = 0;
+          esp.forEach(function (f) {
+            var t = Lg.normTransp(LST().equivalencias, f.transportadora);
+            if (!nuestras.has(t)) { otros++; return; }
+            var k = (f.motonave ? String(f.motonave).split(":")[0] + " · " : "") + "BL " + f.bl + " · " + t; g[k] = (g[k] || 0) + 1;
+          });
+          var ks = Object.keys(g), ul = el("ul");
+          ks.forEach(function (k) { ul.appendChild(el("li", null, k + " (" + g[k] + (g[k] === 1 ? " carro)" : " carros)"))); });
+          if (otros) ul.appendChild(el("li", "otros", otros + (otros === 1 ? " carro" : " carros") + " de transportadoras que no están en Listas; agregue su equivalencia en Listas para que puedan pasar."));
+          if (ks.length || otros) txt.appendChild(ul);
+        } else txt.appendChild(el("span", null, "Sin reporte cargado."));
+        b.type = "button"; b.addEventListener("click", function () { if (S.ro) { toast("Está en modo lectura."); return; } target = pu; fi.click(); });
+        it.appendChild(txt); it.appendChild(b); list.appendChild(it);
+      });
+    }
+    fi.addEventListener("change", function () {
+      var file = fi.files[0]; fi.value = ""; if (!file) return;
+      file.arrayBuffer().then(function (buf) {
+        var r = window.ExcelImport.parseReporte(window.XLSX, buf);
+        if (!r.filas.length) { toast(r.otros ? "El reporte no trae carros con destino ITALCOL VGR CUCUTA." : "El reporte no trae carros."); return; }
+        var reps = Object.assign({}, LST().reportes || {}), prev = (reps[target] || {}).filas || [], seen = {};
+        /* Se suman a lo anterior (sin repetir) para no perder carros que siguen esperando orden; se guardan 60 días. */
+        var lim = Lg.addDays(r.filas.map(function (f) { return f.salida.slice(0, 10); }).sort().pop(), -60);
+        var filas = r.filas.concat(prev).filter(function (f) { var k = f.placa + "|" + f.salida; if (seen[k] || f.salida.slice(0, 10) < lim) return false; seen[k] = 1; return true; });
+        reps[target] = { archivo: file.name, fecha: Lg.ddmmyyyy(todayIso()), filas: filas };
+        return saveListas({ reportes: reps }).then(function () { toast("Reporte de " + target + " cargado: " + r.filas.length + " carros para ITALCOL VGR CUCUTA" + (r.otros ? "; " + r.otros + " de otros destinos no se guardaron." : ".")); pasarReportes(); draw(); });
+      }).catch(function (e) { toast((e && e.message) || "No se pudo leer el reporte."); });
+    });
+    draw(); ov.appendChild(box); document.body.appendChild(ov); cerrar.focus();
   }
 
   /* ---------- exportar a Excel ---------- */
   function xd(iso) { var d = Lg.dateFromIso(iso); return d ? new Date(d.getTime() + 12 * 3600e3) : (iso || ""); }
   async function exportXlsx() {
-    if (!window.XLSX) { toast("No cargó la librería de Excel. Recarga la página."); return; }
+    if (!window.XLSX) { toast("No cargó la librería de Excel. Recargue la página."); return; }
     var dl = null;
     try { dl = window.claude && window.claude.use ? await window.claude.use("downloads") : null; } catch (e) { dl = null; }
     if (!dl) dl = { save: function (o) { var u = URL.createObjectURL(new Blob([o.data], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })), a = document.createElement("a"); a.href = u; a.download = o.filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 4000); return Promise.resolve(); } };
@@ -852,9 +1135,9 @@
       S.cargues.slice().sort(function (a, b) { return a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : a.ord - b.ord; }).map(function (c) {
         var o = d.ordMap.get(c.orden); return [xd(c.fecha), Lg.dayName(c.fecha), c.veh, c.kilos, c.transportadora, c.producto, c.orden, o ? o.motonave : (c.orden ? "NO REGISTRADA" : ""), c.lote, c.puerto, c.cumplimiento];
       })), [12, 12, 6, 11, 16, 12, 8, 18, 16, 26, 36]);
-    add("DESCARGUES", [["RIP (ORDEN)", "PTM", "TIS", "PUERTO", "FECHA SALIDA", "PLACA", "TURNO", "FECHA DESCARGUE", "HORA", "PESO", "ARTÍCULO", "TRANSPORTADORA", "MOTONAVE", "BL", "REMESA", "CONDUCTOR"]].concat(
-      S.descargues.map(function (r) { return [d.rip.get(r.id), r.ptm, r.tis, r.puerto, String(r.salida || "").replace("T", " "), r.placa, r.turno, xd(r.fechaDescargue), r.hora, r.peso, r.articulo, r.transportadora, r.motonave, r.bl, r.remesa, r.conductor]; })),
-      [14, 8, 8, 26, 17, 10, 7, 14, 7, 9, 24, 30, 20, 6, 10, 32]);
+    add("DESCARGUES", [["RIP (ORDEN)", "PTM", "TIS", "PUERTO", "FECHA SALIDA", "PLACA", "TURNO", "FECHA DESCARGUE", "HORA", "PESO", "ARTÍCULO", "TRANSPORTADORA", "MOTONAVE", "BL", "REMESA", "C.C CONDUCTOR", "CONDUCTOR"]].concat(
+      S.descargues.map(function (r) { return [d.rip.get(r.id), r.ptm, r.tis, r.puerto, String(r.salida || "").replace("T", " "), r.placa, r.turno, xd(r.fechaDescargue), r.hora, r.peso, r.articulo, r.transportadora, r.motonave, r.bl, r.remesa, r.cc, r.conductor]; })),
+      [14, 8, 8, 26, 17, 10, 7, 14, 7, 9, 24, 30, 20, 6, 10, 14, 32]);
     add("ESTADO DE ORDEN", [["ORDEN", "PRODUCTO", "MOTONAVE", "TRANSPORTADORA", "CARROS PEDIDOS", "CARROS QUE LLEGARON", "KILOS QUE LLEGARON", "CARROS QUE FALTAN", "ESTADO"]].concat(
       d.est.rows.map(function (r) { return [r.orden, r.producto, r.motonave, r.transportadora, r.pedidos, r.llegaron, r.kilos, r.faltan, r.estado]; })), [9, 12, 18, 16, 14, 18, 18, 16, 12]);
     var L = LST(), n = Math.max(L.transportadoras.length, L.productos.length, L.puertos.length), lrows = [["KILOS POR VEHÍCULO", L.kilosPorVehiculo], [], ["TRANSPORTADORAS", "PRODUCTOS", "PUERTOS"]];
@@ -870,7 +1153,7 @@
     S.db.collection(name).onSnapshot(function (snap) {
       S[name] = snap.docs.map(function (d) { var x = d.data(); x.id = d.id; return x; }).sort(function (a, b) { return (a.ord || 0) - (b.ord || 0); });
       S.loaded[name] = true; S.pend[name] = !!snap.metadata.hasPendingWrites; S.ver++; checkReady(); schedule();
-    }, function () { setSync("off", "Sin conexión"); banner("No se pudo leer " + name + ". Recarga la página.", "bad"); });
+    }, function () { setSync("off", "Sin conexión"); banner("No se pudo leer " + name + ". Recargue la página.", "bad"); });
   }
   var ready = false, readyTimer;
   function checkReady() {
@@ -886,12 +1169,12 @@
     try { db = window.claude && window.claude.use ? await window.claude.use("db") : (window.SBDB ? await window.SBDB.connect() : null); } catch (e) { db = null; }
     if (!db) {
       setSync("off", "Sin conexión");
-      banner("No se pudieron cargar los datos. Recarga la página o revisa que tu correo esté autorizado.", "warn");
+      banner("No se pudieron cargar los datos. Recargue la página o revise que su correo esté autorizado.", "warn");
       return;
     }
     S.db = db;
     banner("Cargando datos compartidos…");
-    readyTimer = setTimeout(function () { if (!ready) banner("Aún no se alcanzan los datos compartidos. Revisa tu conexión; seguirá intentando.", "warn"); }, 10000);
+    readyTimer = setTimeout(function () { if (!ready) banner("Aún no se alcanzan los datos compartidos. Revise su conexión; el panel seguirá intentando.", "warn"); }, 10000);
     listen("ordenes"); listen("cargues"); listen("descargues");
     db.doc("config/listas").onSnapshot(function (snap) {
       S.listas = snap.exists ? snap.data() : null; S.loaded.listas = true; S.pend.listas = !!snap.metadata.hasPendingWrites; S.ver++; checkReady(); schedule();

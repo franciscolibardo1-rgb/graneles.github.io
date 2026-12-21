@@ -5,16 +5,24 @@
   var COLS = {
     ordenes: ["ord", "orden", "puerto", "producto", "motonave", "bl", "importacion", "transportadora", "kilos", "vehiculos", "obs"],
     cargues: ["fecha", "ord", "veh", "kilos", "kilosManual", "transportadora", "producto", "orden", "lote", "puerto", "cumplimiento"],
-    descargues: ["ord", "ptm", "tis", "puerto", "salida", "placa", "turno", "fechaDescargue", "hora", "peso", "articulo", "transportadora", "motonave", "bl", "remesa", "conductor"]
+    descargues: ["ord", "ptm", "tis", "puerto", "salida", "placa", "turno", "fechaDescargue", "hora", "peso", "articulo", "transportadora", "motonave", "bl", "remesa", "cc", "conductor"]
   };
   var DB_NAME = { kilosManual: "kilos_manual", fechaDescargue: "fecha_descargue" };
   var APP_NAME = { kilos_manual: "kilosManual", fecha_descargue: "fechaDescargue" };
   var sb, subs = {}, cache = {}, listasCache = null;
+  /* Columnas que el panel conoce pero que aún no existen en Supabase (p. ej. "cc" antes de correr el SQL del README):
+     se dejan de enviar y se avisa, para que lo demás se siga guardando. */
+  var sinColumna = {};
+  async function conReintento(coll, fn) {
+    var res = await fn(), m = res.error && /'(\w+)' column/.exec(res.error.message || "");
+    if (m && COLS[coll].map(function (k) { return DB_NAME[k] || k; }).indexOf(m[1]) > -1 && !sinColumna[m[1]]) { sinColumna[m[1]] = true; res = await fn(); }
+    return res;
+  }
 
   function toRow(coll, data) {
     var row = {}, ok = COLS[coll];
     Object.keys(data).forEach(function (k) {
-      if (ok.indexOf(k) < 0) return;
+      if (ok.indexOf(k) < 0 || sinColumna[DB_NAME[k] || k]) return;
       var v = data[k];
       if (v === undefined) return;
       if (k === "fecha" || k === "fechaDescargue") { if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) v = null; }
@@ -55,8 +63,10 @@
     if (mode === "set") m.set(id, nextDoc); else if (prev) m.set(id, nextDoc);
     emit(coll);
     var res;
-    if (mode === "set") res = await sb.from(TABLE[coll]).upsert(Object.assign({ id: id }, toRow(coll, data), { updated_at: new Date().toISOString() }));
-    else res = await sb.from(TABLE[coll]).update(Object.assign(toRow(coll, data), { updated_at: new Date().toISOString() })).eq("id", id);
+    res = await conReintento(coll, function () {
+      return mode === "set" ? sb.from(TABLE[coll]).upsert(Object.assign({ id: id }, toRow(coll, data), { updated_at: new Date().toISOString() }))
+        : sb.from(TABLE[coll]).update(Object.assign(toRow(coll, data), { updated_at: new Date().toISOString() })).eq("id", id);
+    });
     if (res.error) { if (prev) m.set(id, prev); else m.delete(id); emit(coll); fail(res.error); }
   }
   async function delColl(coll, id) {
@@ -128,18 +138,15 @@
   function loginUi() {
     var ov = document.createElement("div");
     ov.id = "login";
-    ov.style.cssText = "position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:#1F3864;padding:16px";
     ov.innerHTML =
-      '<form style="background:#fff;border-radius:12px;padding:28px;width:100%;max-width:360px;font-family:Barlow,system-ui,sans-serif;color:#1F3864">' +
-      '<h1 style="margin:0 0 4px;font-family:\'Barlow Condensed\',sans-serif;font-size:26px">Programación de granel</h1>' +
-      '<p style="margin:0 0 18px;color:#555;font-size:14px">Ingresa con tu correo y contraseña.</p>' +
-      '<label style="font-size:13px;font-weight:600">Correo</label>' +
-      '<input id="lg-mail" type="email" required autocomplete="username" style="width:100%;box-sizing:border-box;margin:4px 0 12px;padding:10px;border:1px solid #9DC3E6;border-radius:8px;font-size:15px">' +
-      '<label style="font-size:13px;font-weight:600">Contraseña</label>' +
-      '<input id="lg-pass" type="password" required autocomplete="current-password" style="width:100%;box-sizing:border-box;margin:4px 0 12px;padding:10px;border:1px solid #9DC3E6;border-radius:8px;font-size:15px">' +
-      '<div id="lg-err" style="color:#b00020;font-size:13px;min-height:18px;margin-bottom:8px"></div>' +
-      '<button id="lg-btn" type="submit" style="width:100%;padding:11px;border:0;border-radius:8px;background:#2E75B6;color:#fff;font-size:15px;font-weight:600;cursor:pointer">Entrar</button>' +
-      '<a id="lg-mode" href="#" style="display:block;text-align:center;margin-top:12px;font-size:13px;color:#2E75B6">Crear cuenta (solo correos autorizados)</a>' +
+      '<form>' +
+      '<img class="logo" src="assets/italcol-logo.png" alt="Italcol" width="72" height="56">' +
+      '<h1>Programación de granel</h1><p class="sub">VGR Italcol del Norte</p>' +
+      '<label for="lg-mail">Correo</label><input id="lg-mail" type="email" required autocomplete="username">' +
+      '<label for="lg-pass">Contraseña</label><input id="lg-pass" type="password" required autocomplete="current-password">' +
+      '<div id="lg-err" role="alert"></div>' +
+      '<button id="lg-btn" type="submit">Entrar</button>' +
+      '<a id="lg-mode" href="#">Crear cuenta (solo correos autorizados)</a>' +
       '</form>';
     document.body.appendChild(ov);
     return ov;
@@ -151,8 +158,9 @@
       for (var coll in TABLE) {
         var docs = obj[coll] || [], keep = new Set(docs.map(function (d) { return d.id; }));
         for (var i = 0; i < docs.length; i += 200) {
-          var rows = docs.slice(i, i + 200).map(function (d) { return Object.assign({ id: d.id }, toRow(coll, d)); });
-          var r = await sb.from(TABLE[coll]).upsert(rows); if (r.error) fail(r.error);
+          var part = docs.slice(i, i + 200), rows = part;
+          var r = await conReintento(coll, function () { rows = part.map(function (d) { return Object.assign({ id: d.id }, toRow(coll, d)); }); return sb.from(TABLE[coll]).upsert(rows); });
+          if (r.error) fail(r.error);
           n += rows.length;
         }
         var sobran = Array.from((cache[coll] || new Map()).keys()).filter(function (id) { return !keep.has(id); });
@@ -169,8 +177,9 @@
       for (var coll in TABLE) {
         var docs = obj[coll] || [];
         for (var i = 0; i < docs.length; i += 200) {
-          var rows = docs.slice(i, i + 200).map(function (d) { return Object.assign({ id: d.id }, toRow(coll, d)); });
-          var r = await sb.from(TABLE[coll]).upsert(rows); if (r.error) fail(r.error);
+          var part = docs.slice(i, i + 200), rows = part;
+          var r = await conReintento(coll, function () { rows = part.map(function (d) { return Object.assign({ id: d.id }, toRow(coll, d)); }); return sb.from(TABLE[coll]).upsert(rows); });
+          if (r.error) fail(r.error);
           n += rows.length;
         }
         await loadAll(coll); emit(coll);
@@ -178,6 +187,7 @@
       if (obj.listas) { await writeListas(obj.listas, "set"); n++; }
       return n;
     },
+    faltaColumna: function (c) { return !!sinColumna[c]; },
     signOut: async function () { if (sb) { await sb.auth.signOut(); location.reload(); } },
     connect: function () {
       var cfg = window.SB_CONFIG;
@@ -203,14 +213,14 @@
             ov.querySelector("#lg-pass").autocomplete = signup ? "new-password" : "current-password";
           });
           f.addEventListener("submit", async function (e) {
-            e.preventDefault(); err.style.color = "#b00020"; err.textContent = ""; btn.disabled = true;
+            e.preventDefault(); err.className = ""; err.textContent = ""; btn.disabled = true;
             var email = ov.querySelector("#lg-mail").value.trim(), password = ov.querySelector("#lg-pass").value, res;
             if (signup) {
               if (password.length < 8) { err.textContent = "La contraseña debe tener al menos 8 caracteres."; btn.disabled = false; return; }
               res = await sb.auth.signUp({ email: email, password: password, options: { emailRedirectTo: location.origin + location.pathname } });
               btn.disabled = false;
               if (res.error) { err.textContent = "No se pudo crear la cuenta: " + res.error.message; return; }
-              if (!res.data.session) { err.style.color = "#1F3864"; err.textContent = "Listo. Revisa tu correo y confirma la cuenta; luego entra aquí."; return; }
+              if (!res.data.session) { err.className = "ok"; err.textContent = "Listo. Revise su correo, confirme la cuenta y luego entre aquí."; return; }
             } else {
               res = await sb.auth.signInWithPassword({ email: email, password: password });
               btn.disabled = false;

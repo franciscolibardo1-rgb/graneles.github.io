@@ -32,9 +32,30 @@ Una fila por orden: número, puerto, producto, motonave, BL, importación (códi
 - Una orden con "ANUL" en observaciones queda ANULADA; con "CERRADA", queda cerrada a mano.
 - Las columnas J y K se usan a mano como "llegaron" y "faltan" (J + K = vehículos pedidos), y L como comentario. El encabezado solo dice OBSERVACIONES.
 
+### Orden desde imagen (panel)
+
+Las órdenes llegan al correo como captura de la "Orden de entrega bodega externa". En Órdenes, **Leer orden desde imagen** (o pegar la captura con Ctrl + V) lee la imagen en el navegador y llena un formulario que se revisa antes de guardar:
+
+| Campo | De dónde sale en la captura |
+|---|---|
+| Orden | Documento: `501-RIP-00003216` → 3216 |
+| Puerto | Señores (COMPAS, RIVERPORT…) → nombre de LISTAS |
+| Producto | Descripción → producto de LISTAS (TORTA DE SOYA AMERICANA → TORTA) |
+| Transportadora, motonave, BL, importación | Notas: `COVOLCO : M/N NM SAKURA : BL25 : VGRG000253` |
+| Kilos | Total de la tabla |
+| Vehículos | Kilos ÷ 35.000, redondeado hacia arriba |
+
+Correcciones automáticas, que el formulario muestra como aviso:
+
+- Puerto que no está en LISTAS (por ejemplo "VGR PUERTO BQUILLA"): se toma de los Cargues que ya tienen ese número de orden.
+- Motonave casi igual a una que ya existe en Órdenes o Descargues (la captura dice OUT PARIS y los descargues UOT PARIS): se usa la existente, para que el RIP asigne los carros.
+- Transportadora mal leída (TICARGA): se usa la más parecida de LISTAS. Importación con un dígito de más: se usa la que tiene el formato VGRG + 6 dígitos.
+
 ### PROGRAMACION DE CARGUES
 
 Bloques semanales. En cada bloque se escribe el lunes (columna E) y hay un cuadro por día de lunes a sábado con: vehículos, kilos (= vehículos × 35.000), transportadora, producto, orden, lote (`BL-MOTONAVE-n`), puerto y cumplimiento (texto libre: "cumple", "falta 2", "no cumple"). El archivo de diciembre trae 10 bloques, del 23/11/2026 al 25/01/2027.
+
+En el panel solo se escriben la **orden** y los **vehículos**. Transportadora, producto (con el nombre de LISTAS), puerto y lote salen de la orden registrada; los kilos, de vehículos × 35.000. El lote se copia del último cargue con la misma motonave y BL (el número final lo pone el equipo); la primera vez se arma BL + 7 letras de la motonave + "-1". Si la orden aún no está registrada, el cargue queda en rojo y sus campos se llenan cuando se registre.
 
 **BASE CARGUES** (oculta) aplana los cuadros en una tabla fecha / vehículos / kilos / transportadora / producto / orden / lote / puerto, que alimentan CONSULTA, RESUMEN e INICIO.
 
@@ -50,6 +71,25 @@ Un carro por fila, tal como llega del reporte del puerto: PTM, TIS, puerto, fech
 4. Sin orden que coincida: **SIN ORDEN**. Más carros que vehículos pedidos: **EXCEDE ORDEN**.
 
 Columnas auxiliares AC:AF: motonave limpia, transportadora traducida, órdenes que coinciden y placa repetida.
+
+### Reportes de puertos (panel)
+
+Cada puerto manda un Excel semanal con los carros que despachó. En Descargues, **Reportes de puertos** guarda el reporte en el puerto que el usuario elija (el nombre del archivo cambia, por eso se asigna a mano). El reporte nuevo se suma al anterior sin repetir carros, y se guardan 60 días.
+
+Solo se guardan los carros con destino **ITALCOL VGR CUCUTA**, en todos los puertos; los demás son de otros clientes. Un carro pasa a Descargues solo cuando hay una orden registrada con el mismo puerto, motonave, BL y transportadora (con las equivalencias de LISTAS) **y con cupo de vehículos**. Se revisa al cargar un reporte y cada vez que se crea o edita una orden. Los carros pasan por fecha de salida, se reconocen por placa + fecha de salida para no duplicarlos, y luego el RIP los asigna a su orden. Turno, fecha y hora de descargue se llenan en planta.
+
+Formatos reconocidos:
+
+| Puerto | Columnas | Particularidades |
+|---|---|---|
+| RIVERPORT (Crystal Reports, .xls) | Orden, Placa, Fecha, Peso, Artículo, Destino, Transportador, Motonave, BL | Una columna corrida desde Destino; destino "ITALCOL VGR CUCUTA" |
+| COMPAS (Listado, guardado como .xlsx) | BL, Fecha, Placa, Neto, Transportador, Destino, Producto | Sin motonave: se toma de la orden con el mismo puerto, BL y transportadora. Transportador y producto con código delante. Destino "CUCUTA VGR ITALCOL". Lo que baja del sistema de COMPAS es la portada de una página web: hay que abrirlo en Excel y guardarlo como Libro de Excel (.xlsx) |
+
+Un carro que ya está en Descargues no se repite: se reconoce por placa + fecha de salida, o, si se registró a mano sin fecha de salida, por placa y fecha de descargue hasta 6 días después de la salida. Los carros de transportadoras que no están en LISTAS ni en sus equivalencias no pasan hasta que se agregue la equivalencia.
+
+### Conductores (panel)
+
+Lista de conductores por cédula, cargada desde cualquier Excel con la columna "C.C conductor" (las columnas se reconocen por su encabezado; las celdas con #REF! se ignoran). Si la cédula ya existe, se actualizan sus datos. En Descargues se escribe la cédula: el nombre se llena y nacimiento, tipo de sangre, placa, vencimientos, vehículo y celular se consultan del módulo. Vencimientos anteriores a hoy en rojo. Al juntar varios Excel, los vencimientos (SOAT, tecnomecánica, licencia, ARL) conservan la fecha más lejana, para que un archivo viejo no los haga retroceder. En el Excel de noviembre, "Vto ARL" trae el texto de la planilla de seguridad social; se guarda solo la fecha HASTA.
 
 ### ESTADO DE ORDEN
 

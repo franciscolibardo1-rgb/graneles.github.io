@@ -26,3 +26,15 @@ En el menú, **Agregar Excel**: se elige el archivo `.xlsx` y el panel muestra u
 Reemplaza todas las tablas con el Excel nuevo, pero **mantiene las órdenes del mes anterior que siguen abiertas**
 (pendientes o en proceso) y que no vienen en el Excel nuevo, junto con sus descargues ya recibidos.
 Antes de reemplazar se descarga una copia en Excel de lo que había.
+
+## Conductores
+
+En **Conductores** se cargan Excel con la columna "C.C conductor" (el de descargues de la semana o el mensual). En **Descargues** se escribe la cédula y el panel trae el nombre y muestra el resto de datos del conductor; los vencimientos pasados salen en rojo.
+
+Para que cada descargue guarde la cédula, hay que crear una columna una sola vez en Supabase (SQL Editor):
+
+```sql
+alter table public.granel_descargues add column if not exists cc text;
+```
+
+Mientras no exista, el panel sigue guardando lo demás y en Descargues avisa que falta la columna.

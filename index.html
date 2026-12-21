@@ -5,16 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Programación de granel</title>
 <meta name="claude:search" content="Panel de control de granel: cargues por semana, órdenes de importación, descargues recibidos, estado de cada orden y resumen mensual por transportadora y producto. Reemplaza un libro de Excel con tablas editables que se sincronizan en vivo entre varias personas, más una pantalla de inicio con alertas y cifras clave.">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<script>try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261221a">
+<link rel="stylesheet" href="style.css?v=20261221x">
 </head>
 <body>
 <div class="app">
   <aside class="side">
-    <div class="brand"><b>Programación de granel</b><span>VGR Italcol del Norte</span></div>
+    <div class="brand"><img class="logo" src="assets/italcol-logo.png" alt="Italcol" width="57" height="44"><b>Programación de granel</b><span>VGR Italcol del Norte</span></div>
     <nav class="nav" id="nav" aria-label="Secciones"></nav>
+    <img class="lema lema-claro" src="assets/banner-logistica.png?v=4" alt="Logística, eficiencia. Honestidad en movimiento" width="620" height="246">
+    <img class="lema lema-oscuro" src="assets/banner-logistica-oscuro.png?v=1" alt="Logística, eficiencia. Honestidad en movimiento" width="620" height="237">
     <div class="sync" id="sync" data-s="conn"><span class="dot"></span><span class="txt" id="sync-txt">Conectando</span></div>
   </aside>
   <main class="main">
@@ -27,6 +32,7 @@
     <section id="v-estado" hidden></section>
     <section id="v-resumen" hidden></section>
     <section id="v-listas" hidden></section>
+    <section id="v-conductores" hidden></section>
   </main>
 </div>
 <div id="toast" hidden role="status" aria-live="polite"></div>
@@ -37,10 +43,10 @@
 <datalist id="dl-equiv"></datalist>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=20261221a"></script>
-<script src="sbdb.js?v=20261221a"></script>
-<script src="logic.js?v=20261221a"></script>
-<script src="excel-import.js?v=20261221a"></script>
-<script src="app.js?v=20261221a"></script>
+<script src="config.js?v=20261221x"></script>
+<script src="sbdb.js?v=20261221x"></script>
+<script src="logic.js?v=20261221x"></script>
+<script src="excel-import.js?v=20261221x"></script>
+<script src="app.js?v=20261221x"></script>
 </body>
 </html>

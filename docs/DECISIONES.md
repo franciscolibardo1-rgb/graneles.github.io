@@ -6,6 +6,10 @@ Puntos que dependen del negocio. No se resuelven en código hasta que alguien co
 
 **Decisión:** una orden se puede cerrar a mano aunque falten carros. En el panel se escribe CERRADA en las observaciones de la orden y queda en estado CERRADA, que cuenta como completa y no se arrastra al mes siguiente. Al importar el Excel, las filas de ESTADO DE ORDEN con "COMPLETA" escrito encima de la fórmula entran como CERRADA (en diciembre: 3119, 3155, 3157, 3159, 3162 y 3203).
 
+## 1b. Lectura de órdenes desde imagen (decidido el 21/12/2026)
+
+**Decisión:** la captura de la orden se lee en el navegador con un lector de texto (Tesseract), sin enviarla a servicios externos ni pagar por uso. La imagen no sale del equipo; la primera vez el navegador descarga el lector en español desde el CDN de las librerías. La orden siempre se revisa antes de guardarla.
+
 ## 2. Orden 3159 repetida
 
 La orden 3159 aparece en tres filas con motonaves y BL distintos (LOWLANDS HOPE BL 23, LOWLANDS HOPE BL 18, NM SAKURA BL 13), todas SALDOS de OKENDO. **Decidir:** ¿un número de orden puede cubrir varias motonaves o BL?
@@ -26,9 +30,11 @@ Hay cargues de diciembre con órdenes que no están en ÓRDENES (3209 a 3225) y 
 
 Las columnas J y K de ÓRDENES se llenan a mano con carros que llegaron y faltan, y el importador las junta como texto en observaciones. El cálculo automático de ESTADO DE ORDEN ya da esos valores. **Decidir:** ¿se dejan de llenar a mano?
 
-## 7. Datos personales de conductores
+## 7. Datos personales de conductores (decidido el 21/12/2026)
 
-La hoja de descargues trae cédula, fecha de nacimiento, tipo de sangre, celular y vencimientos de documentos del conductor. El panel solo guarda el nombre. **Decidir:** qué datos del conductor necesita el panel, con qué finalidad y por cuánto tiempo (Ley 1581 de 2012).
+**Decisión del usuario:** el módulo Conductores guarda todas las columnas que traen los Excel de descargues: cédula, nombre, fecha de nacimiento, tipo de sangre, placa, vencimientos de SOAT, tecnomecánica, licencia y ARL, marca, modelo, color y celular. En Descargues cada carro guarda la cédula y el nombre; los demás datos se consultan del módulo.
+
+Pendiente del negocio (Ley 1581 de 2012): fecha de nacimiento y tipo de sangre son datos sensibles (el tipo de sangre es dato de salud). Italcol debe tener la autorización expresa de cada conductor, definir la finalidad (por ejemplo, requisitos de ingreso a planta) y el plazo tras el cual se borran o anonimizan. Solo los correos autorizados en `granel_usuarios` pueden leerlos.
 
 ## 8. Facturación Carjex y Solicitud de Ventas
 
