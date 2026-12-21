@@ -1,0 +1,85 @@
+# Modelo de negocio y procesos
+
+Lo que hace el libro `PROGRAMACION_GRANEL_<MES>_<AÑO>.xlsx` de VGR Italcol del Norte, leído del archivo de diciembre de 2026. El panel reproduce estas reglas.
+
+## Qué se controla
+
+Italcol importa materia prima a granel (maíz, torta de soya, destilado, gluten, salvado de arroz) que llega en motonave a puertos de la Costa Caribe. Desde el puerto, transportadoras contratadas la llevan en tractomula a la planta. El libro coordina ese traslado:
+
+1. **Orden:** compras emite una orden de transporte por motonave, BL y transportadora, con los kilos a mover.
+2. **Cargue:** se programa día a día cuántos vehículos de cada transportadora cargan en el puerto para cada orden.
+3. **Descargue:** la planta registra cada carro que llega (placa, peso, remesa) y se asigna a su orden.
+4. **Estado:** se compara lo pedido con lo que llegó para saber qué orden está completa, en proceso o pendiente.
+
+Un vehículo equivale a **35.000 kg** (parámetro en LISTAS!B5).
+
+## Datos maestros (hoja LISTAS)
+
+| Lista | Valores en diciembre 2026 |
+|---|---|
+| Transportadoras | IMPOCOMA, TTCARGA, TRANSOLICAR, OKENDO, TLSCARGA, COVOLCO, CONTRASUR, TRANSBASILOS, MULTINEXA, LANCARGO, FORTIA |
+| Productos | MAIZ, TORTA, DESTILADO, GLUTEN, SALVADO |
+| Puertos | RIVERPORT, TRADEMAR, PALERMO y COMPAS (Barranquilla); OPERLOG (Santa Marta) |
+| Equivalencias (K:L) | Razón social que usa el puerto en sus reportes → nombre corto de la transportadora. Ejemplo: "TTC GRANEL" y "TRANSPORTES TERRESTRES DE CARGA LTDA" → TTCARGA |
+
+## Hojas y procesos
+
+### ÓRDENES
+
+Una fila por orden: número, puerto, producto, motonave, BL, importación (código `VGRG…`, o SALDOS, DEVOLUCION, PRESTAMO), transportadora, kilos y vehículos.
+
+- Vehículos = `ROUNDUP(kilos / 35.000)`.
+- Una orden con "ANUL" en observaciones queda ANULADA.
+- Las columnas J y K se usan a mano como "llegaron" y "faltan" (J + K = vehículos pedidos), y L como comentario. El encabezado solo dice OBSERVACIONES.
+
+### PROGRAMACION DE CARGUES
+
+Bloques semanales. En cada bloque se escribe el lunes (columna E) y hay un cuadro por día de lunes a sábado con: vehículos, kilos (= vehículos × 35.000), transportadora, producto, orden, lote (`BL-MOTONAVE-n`), puerto y cumplimiento (texto libre: "cumple", "falta 2", "no cumple"). El archivo de diciembre trae 10 bloques, del 23/11/2026 al 25/01/2027.
+
+**BASE CARGUES** (oculta) aplana los cuadros en una tabla fecha / vehículos / kilos / transportadora / producto / orden / lote / puerto, que alimentan CONSULTA, RESUMEN e INICIO.
+
+### PROGRAMACION DE DESCARGUES
+
+Un carro por fila, tal como llega del reporte del puerto: PTM, TIS, puerto, fecha de salida, placa, turno, fecha y hora de descargue, peso, artículo, transportadora (razón social), motonave (`NOMBRE:n`), BL, remesa y datos del conductor y del vehículo.
+
+**RIP (ORDEN)**, columna A, se calcula solo:
+
+1. Clave = puerto (sin espacios) + motonave (antes de `:`) + BL + transportadora (traducida con las equivalencias).
+2. Se buscan las órdenes con la misma clave, en el orden en que están en ÓRDENES.
+3. Los carros de esa clave se ordenan por fecha de salida de puerto y se van llenando las órdenes según sus vehículos: los primeros N van a la primera orden, los siguientes a la segunda.
+4. Sin orden que coincida: **SIN ORDEN**. Más carros que vehículos pedidos: **EXCEDE ORDEN**.
+
+Columnas auxiliares AC:AF: motonave limpia, transportadora traducida, órdenes que coinciden y placa repetida.
+
+### ESTADO DE ORDEN
+
+Por orden: carros pedidos, carros que llegaron (cuántos descargues tienen ese RIP), kilos que llegaron y carros que faltan.
+
+| Estado | Regla |
+|---|---|
+| ANULADA | "ANUL" en observaciones |
+| EXCEDIDA | llegaron > pedidos |
+| COMPLETA | llegaron = pedidos |
+| EN PROCESO | llegó al menos uno |
+| PENDIENTE | no ha llegado ninguno |
+
+### CONSULTA DE CARGUES
+
+Filtro por rango de fechas, transportadora, producto, orden y puerto sobre BASE CARGUES, con totales de vehículos, kilos y número de cargues. Si la orden del cargue no está en ÓRDENES muestra NO REGISTRADA.
+
+### RESUMEN MENSUAL
+
+Se elige año y mes. Las semanas van del día 1 al primer domingo, luego de lunes a domingo, y la última se corta en fin de mes (numeración ISO, `WEEKNUM(…,21)`). Muestra vehículos por semana, total de kilos y participación, por transportadora y por producto, con filtro de puerto, producto y transportadora.
+
+### INICIO
+
+Tablero con órdenes registradas, órdenes completas, vehículos programados en el mes actual (según `TODAY()`) y avance general (carros que llegaron / carros pedidos).
+
+### Hojas que el panel no maneja
+
+- **Facturacion Carjex:** cobro del servicio de ensacado de Carjex por mula, con tarifas en J:K (mula completa en big bag, en bultos, media mula, por unidad). Una tabla por producto con fecha, ítem, placa, PTM y valor.
+- **Solicitud de Ventas:** solicitud de producto ensacado: referencia de entrada, bultos, kilos (bultos × 40), empaque, bodega de salida y valor Carjex (bultos × tarifa por bulto).
+
+## Cierre de mes
+
+Al cargar el Excel de un mes nuevo, el panel reemplaza todo pero conserva las órdenes del mes anterior que siguen PENDIENTE o EN PROCESO y no vienen en el Excel nuevo, con sus descargues, y les agrega "ARRASTRADA DEL MES ANTERIOR" en observaciones. Antes descarga una copia en Excel de lo que había.

@@ -1,0 +1,49 @@
+# Decisiones de negocio pendientes
+
+Puntos que dependen del negocio. No se resuelven en código hasta que alguien con autoridad decida. Salen de la revisión del Excel de diciembre de 2026 (`PROGRAMACION_GRANEL_DICIEMBRE_2026_4.xlsx`).
+
+## 1. Estados de orden forzados a mano
+
+En ESTADO DE ORDEN se escribió "COMPLETA" encima de la fórmula en 8 filas, y en una se escribió el número de carros. El panel recalcula y muestra otro estado:
+
+| Orden | Pedidos | Llegaron (cálculo) | Excel | Panel |
+|---|---|---|---|---|
+| 3119 | 53 | 45 | COMPLETA | EN PROCESO |
+| 3157 | 1 | 0 | COMPLETA | PENDIENTE |
+| 3159 (3 filas) | 1 c/u | 3 | COMPLETA | EXCEDIDA |
+| 3162 | 2 | 0 | COMPLETA | PENDIENTE |
+| 3203 | 3 | 2 (Excel dice 3) | COMPLETA | EN PROCESO |
+
+**Decidir:** ¿una orden se puede cerrar a mano aunque falten carros (saldo que no se va a mover)? Si sí, hace falta un estado o marca de "cerrada" en el panel. Si no, el Excel está ocultando órdenes abiertas, y al cambiar de mes el panel arrastraría 3119, 3157, 3162 y 3203.
+
+## 2. Orden 3159 repetida
+
+La orden 3159 aparece en tres filas con motonaves y BL distintos (LOWLANDS HOPE BL 23, LOWLANDS HOPE BL 18, NM SAKURA BL 13), todas SALDOS de OKENDO. **Decidir:** ¿un número de orden puede cubrir varias motonaves o BL?
+
+## 3. Descargues sin orden y que exceden la orden
+
+De 405 descargues, 47 quedan SIN ORDEN y 39 EXCEDE ORDEN. La mayoría son de noviembre (motonaves LOWLANDS HOPE, KL SOMERSET, KOBAYASHI MARU, BAKUNAWA BL 32) cuyas órdenes ya no están en ÓRDENES. **Decidir:** ¿los descargues de órdenes de un mes cerrado se borran al pasar al mes siguiente o se mantienen como histórico?
+
+## 4. Cargues con órdenes no registradas
+
+Hay cargues de diciembre con órdenes que no están en ÓRDENES (3209 a 3225) y uno con la orden 2128, que parece ser 3128. **Decidir:** ¿se puede programar un cargue antes de registrar la orden?
+
+## 5. Nombres de producto distintos entre hojas
+
+ÓRDENES usa "TORTA DE SOYA" y "SALVADO DE ARROZ IMPORTADO"; LISTAS y cargues usan "TORTA" y "SALVADO". Descargues usa el nombre del puerto ("TORTA SOYA USA", "MAIZ AMARILLO"…). Una orden tiene la transportadora "RI" (3197), que no está en LISTAS. **Decidir:** ¿se unifican los nombres de producto en una sola lista?
+
+## 6. Columnas "llegaron / faltan" a mano en ÓRDENES
+
+Las columnas J y K de ÓRDENES se llenan a mano con carros que llegaron y faltan, y el importador las junta como texto en observaciones. El cálculo automático de ESTADO DE ORDEN ya da esos valores. **Decidir:** ¿se dejan de llenar a mano?
+
+## 7. Datos personales de conductores
+
+La hoja de descargues trae cédula, fecha de nacimiento, tipo de sangre, celular y vencimientos de documentos del conductor. El panel solo guarda el nombre. **Decidir:** qué datos del conductor necesita el panel, con qué finalidad y por cuánto tiempo (Ley 1581 de 2012).
+
+## 8. Facturación Carjex y Solicitud de Ventas
+
+Son hojas nuevas que el panel no maneja. Las tarifas están escritas a mano y algunas fórmulas apuntan a una celda fija (por ejemplo el valor por bulto 1.094 escrito dentro de la fórmula). **Decidir:** ¿estas hojas entran al panel?
+
+## 9. Kilos que no cuadran con los vehículos
+
+El 02/12/2026, la orden 3141 (OKENDO) tiene 4 vehículos y 105.000 kg; con 35.000 kg por vehículo serían 140.000. **Confirmar** cuál de los dos datos es el correcto.
