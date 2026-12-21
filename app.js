@@ -21,13 +21,14 @@
 
   var NAV = [
     ["inicio", "Inicio"],
-    ["cargues", "Cargues"],
-    ["consulta", "Consulta"],
     ["ordenes", "Órdenes"],
     ["descargues", "Descargues"],
+    ["cargues", "Cargues"],
     ["estado", "Estado de orden"],
+    ["consulta", "Consulta"],
     ["resumen", "Resumen del mes"],
-    ["listas", "Listas"]
+    ["listas", "Listas"],
+    ["conductores", "Conductores"]
   ];
 
   var S = {
@@ -639,6 +640,13 @@
         grid.update(force);
       }
     };
+  };
+
+  /* Módulo nuevo: el usuario definirá su contenido. */
+  views.conductores = function (root) {
+    root.appendChild(head("Conductores", "Módulo en preparación.").el);
+    var p = el("div", "panel"); p.appendChild(el("p", "empty", "Esta sección todavía no tiene contenido.")); root.appendChild(p);
+    return { update: function () {} };
   };
 
   views.estado = function (root) {
