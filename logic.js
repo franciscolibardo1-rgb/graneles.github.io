@@ -175,6 +175,23 @@
   }
 
 
+  /* Nombre de la lista más parecido (distancia de edición <= max), para corregir errores de lectura. */
+  function closest(s, list, max) {
+    s = up(s).replace(/\s+/g, " ").trim();
+    var best = "", bd = max + 1;
+    (list || []).forEach(function (n) {
+      var t = up(n).replace(/\s+/g, " ").trim(), prev = [], cur, i, j;
+      for (j = 0; j <= t.length; j++) prev[j] = j;
+      for (i = 1; i <= s.length; i++) {
+        cur = [i];
+        for (j = 1; j <= t.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (s[i - 1] === t[j - 1] ? 0 : 1));
+        prev = cur;
+      }
+      if (prev[t.length] < bd) { bd = prev[t.length]; best = n; }
+    });
+    return best;
+  }
+
   /* Lee el texto de una "Orden de entrega bodega externa" (captura del correo, pasada por OCR)
      y devuelve los campos de la orden con los nombres de LISTAS. Lo que no encuentra queda vacío. */
   function parseOrdenOcr(text, listas) {
@@ -196,10 +213,11 @@
     m = /([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ .&]*?)\s*:\s*M\s*\/?\s*N\.?\s*([^:\n]+?)\s*:\s*BL\s*([^:\s]+)/i.exec(t);
     var tr = "";
     if (m) { tr = m[1].trim(); out.motonave = up(m[2]).trim(); out.bl = digits(m[3]).trim(); }
-    m = /VGRG\s*([0-9OIl]{4,})/i.exec(t);
-    if (m) out.importacion = "VGRG" + digits(m[1]);
+    /* El OCR a veces mete un cero de más: se prefiere la que tiene los 6 dígitos del formato. */
+    var imps = (t.match(/VGRG\s*[0-9OIl]{4,}/gi) || []).map(function (x) { return "VGRG" + digits(x.replace(/VGRG\s*/i, "")); });
+    out.importacion = imps.filter(function (x) { return x.length === 10; })[0] || imps[0] || "";
     var eq = buildEquiv(listas.equivalencias);
-    if (tr) { var n = normTransp(eq, tr); out.transportadora = first(listas.transportadoras, n) || n; }
+    if (tr) { var n = normTransp(eq, tr); out.transportadora = first(listas.transportadoras, n) || closest(n, listas.transportadoras, 2) || n; }
     var sen = /SE[ÑN]ORES\W*([^\n]*)/i.exec(t);
     out.puerto = first(listas.puertos, sen ? up(sen[1]) : T) || first(listas.puertos, T);
     out.producto = first(listas.productos, T.replace(/.*NOTAS[\s\S]*/, ""));
@@ -210,7 +228,7 @@
 
   var Logic = {
     DIAS: DIAS, computeRip: computeRip, estadoOrdenes: estadoOrdenes, monthWeeks: monthWeeks, resumenMatriz: resumenMatriz,
-    parseNum: parseNum, parseOrdenOcr: parseOrdenOcr, dayName: dayName, ddmmyyyy: ddmmyyyy, ddmm: ddmm, addDays: addDays, mondayOf: mondayOf, isoWeek: isoWeek,
+    parseNum: parseNum, parseOrdenOcr: parseOrdenOcr, closest: closest, dayName: dayName, ddmmyyyy: ddmmyyyy, ddmm: ddmm, addDays: addDays, mondayOf: mondayOf, isoWeek: isoWeek,
     isoFromDate: isoFromDate, dateFromIso: dateFromIso, daysInMonth: daysInMonth, toMs: toMs
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Logic; else root.Logic = Logic;

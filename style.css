@@ -199,6 +199,7 @@ tr.total td{font-weight:700;background:var(--sky)!important;border-top:2px solid
 .dlg-grid .field:last-child{grid-column:1/-1}
 .field.miss input,.field.miss select{border-color:var(--bad);background:var(--bad-soft)}
 .dlg-warn{margin:12px 0 0;color:var(--warn);font-weight:500}
+.dlg-note{margin:12px 0 0;padding:8px 12px;border-radius:8px;background:var(--info-soft);font-size:14px}
 .dlg-warn:empty{display:none}
 .dlg-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
 @media (max-width:760px){.dlg-body{grid-template-columns:1fr}.dlg-grid{grid-template-columns:1fr}}

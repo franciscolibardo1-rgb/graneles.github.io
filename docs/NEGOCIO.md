@@ -45,6 +45,12 @@ Las órdenes llegan al correo como captura de la "Orden de entrega bodega extern
 | Kilos | Total de la tabla |
 | Vehículos | Kilos ÷ 35.000, redondeado hacia arriba |
 
+Correcciones automáticas, que el formulario muestra como aviso:
+
+- Puerto que no está en LISTAS (por ejemplo "VGR PUERTO BQUILLA"): se toma de los Cargues que ya tienen ese número de orden.
+- Motonave casi igual a una que ya existe en Órdenes o Descargues (la captura dice OUT PARIS y los descargues UOT PARIS): se usa la existente, para que el RIP asigne los carros.
+- Transportadora mal leída (TICARGA): se usa la más parecida de LISTAS. Importación con un dígito de más: se usa la que tiene el formato VGRG + 6 dígitos.
+
 ### PROGRAMACION DE CARGUES
 
 Bloques semanales. En cada bloque se escribe el lunes (columna E) y hay un cuadro por día de lunes a sábado con: vehículos, kilos (= vehículos × 35.000), transportadora, producto, orden, lote (`BL-MOTONAVE-n`), puerto y cumplimiento (texto libre: "cumple", "falta 2", "no cumple"). El archivo de diciembre trae 10 bloques, del 23/11/2026 al 25/01/2027.

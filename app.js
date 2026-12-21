@@ -872,7 +872,7 @@
     var url = URL.createObjectURL(file);
     toast("Leyendo la imagen… la primera vez tarda un poco más.");
     Promise.all([cargarOcr(), prepararImagen(url)]).then(function (r) { return r[0].recognize(r[1]); })
-      .then(function (res) { $("toast").hidden = true; dialogoOrden(Lg.parseOrdenOcr(res.data.text, LST()), url); })
+      .then(function (res) { $("toast").hidden = true; var o = Lg.parseOrdenOcr(res.data.text, LST()); dialogoOrden(o, url, completarOrden(o)); })
       .catch(function () { URL.revokeObjectURL(url); toast("No se pudo leer la imagen. Revise su conexión o registre la orden a mano."); });
   }
   document.addEventListener("paste", function (e) {
@@ -880,7 +880,25 @@
     var it = Array.prototype.find.call((e.clipboardData || {}).items || [], function (x) { return x.type.indexOf("image/") === 0; });
     if (it) { e.preventDefault(); leerOrden(it.getAsFile()); }
   });
-  function dialogoOrden(o, url) {
+  /* Completa con lo que ya hay en el panel lo que la captura no trae o trae distinto. Devuelve avisos para el usuario. */
+  function completarOrden(o) {
+    var notas = [];
+    if (!o.puerto && o.orden != null) {
+      var c = S.cargues.filter(function (x) { return x.orden === o.orden && x.puerto; })[0];
+      if (c) { o.puerto = c.puerto; notas.push("Puerto tomado de Cargues, donde la orden " + o.orden + " está programada en " + c.puerto + "."); }
+    }
+    if (o.motonave) {
+      var known = {};
+      S.ordenes.forEach(function (x) { if (x.motonave) known[String(x.motonave).toUpperCase().trim()] = 1; });
+      S.descargues.forEach(function (x) { if (x.motonave) known[String(x.motonave).split(":")[0].toUpperCase().trim()] = 1; });
+      if (!known[o.motonave]) {
+        var k = Lg.closest(o.motonave, Object.keys(known), 2);
+        if (k) { notas.push("La captura dice " + o.motonave + "; se usó " + k + ", como aparece en Órdenes o Descargues, para que los carros se asignen a esta orden."); o.motonave = k; }
+      }
+    }
+    return notas;
+  }
+  function dialogoOrden(o, url, notas) {
     var ov = el("div", "dlg-ov"), box = el("form", "dlg"), grid = el("div", "dlg-grid"), F = {};
     box.appendChild(el("h2", null, "Nueva orden desde imagen"));
     box.appendChild(el("p", "help", "Revise los datos contra la captura y corrija lo que haga falta. Los campos en rojo no se pudieron leer."));
@@ -901,6 +919,7 @@
     field("transportadora", "Transportadora", "select", LST().transportadoras); var kil = field("kilos", "Kilos", "num");
     o.vehiculos = o.kilos ? Math.ceil(o.kilos / kpv()) : 0; var veh = field("vehiculos", "Vehículos", "num"); field("obs", "Observaciones");
     kil.addEventListener("input", function () { var n = Lg.parseNum(kil.value); if (typeof n === "number") { veh.value = fmtN(Math.ceil(n / kpv())); veh.dispatchEvent(new Event("input")); } });
+    (notas || []).forEach(function (n) { box.appendChild(el("p", "dlg-note", n)); });
     var warn = el("p", "dlg-warn"); box.appendChild(warn);
     function check() { var n = Lg.parseNum(F.orden.value); warn.textContent = typeof n === "number" && derived().ordSet.has(n) ? "La orden " + n + " ya está registrada. Si la guarda, quedará repetida." : ""; }
     F.orden.addEventListener("input", check); check();
