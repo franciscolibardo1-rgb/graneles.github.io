@@ -157,6 +157,8 @@
     });
     return d;
   }
+  /* "3144020036;3144020036" o "3102275344;0" -> el primer número de al menos 7 dígitos. */
+  function celular(v) { var p = String(v == null ? "" : v).replace(/\.0+$/, "").split(/[;,\/]| - /).map(function (x) { return x.replace(/\D/g, ""); }).filter(function (x) { return x.length >= 7; }); return p[0] || ""; }
   function parseConductores(XLSX, buf) {
     var wb = XLSX.read(buf, { type: "array" }), out = {}, filas = 0, errores = 0;
     function u(v) { return String(v == null ? "" : v).replace(/\s+/g, " ").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
@@ -164,10 +166,11 @@
     function fecha(x) {
       if (!x || x.t === "e") return "";
       if (x.t === "n") return x.v > 10000 && x.v < 80000 ? ymd(x.v) : String(x.v);
+      /* Las fechas escritas como texto en estos Excel van como mes/día/año (12/30/1958); si el primer número pasa de 12, es día/mes/año. */
       var t = String(x.v).trim(), m = /^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})/.exec(t);
-      if (m) return m[3] + "-" + pad(+m[2]) + "-" + pad(+m[1]);
-      m = /^(\d{1,2})[\/-]([a-z]{3})\.?[\/-](\d{4})/i.exec(t);                       /* 15/nov./2026 */
-      if (m && MES[m[2].toLowerCase()]) return m[3] + "-" + pad(MES[m[2].toLowerCase()]) + "-" + pad(+m[1]);
+      if (m) { var a = +m[1], b = +m[2], mes = a > 12 ? b : a, dia = a > 12 ? a : b; return mes >= 1 && mes <= 12 && dia >= 1 && dia <= 31 ? m[3] + "-" + pad(mes) + "-" + pad(dia) : ""; }
+      m = /^(\d{1,2})[\/-]([a-z]{3,4})\.?[\/-](\d{4})/i.exec(t);                    /* 15/nov./2026, 18/sept./2027 */
+      if (m && MES[m[2].slice(0, 3).toLowerCase()]) return m[3] + "-" + pad(MES[m[2].slice(0, 3).toLowerCase()]) + "-" + pad(+m[1]);
       /* Planilla de seguridad social: "... DESDE: Nov 1 2026 ... HASTA: Nov 30 2026 ...". Se guarda solo la fecha HASTA. */
       m = /HASTA:?\s*([a-z]{3})\.?\s+(\d{1,2}),?\s+(\d{4})/i.exec(t);
       if (m && MES[m[1].toLowerCase()]) return m[3] + "-" + pad(MES[m[1].toLowerCase()]) + "-" + pad(+m[2]);
@@ -197,7 +200,7 @@
             var k = f[0]; if (k === "cc" || col[k] == null) return;
             var x = cell(r, col[k]); if (k === "licencia" && (!x || x.v == null || x.v === "") && col.licencia2 != null) x = cell(r, col.licencia2);
             if (!x || x.t === "e" || x.v == null || String(x.v).trim() === "") return;
-            var v = FECHAS_COND[k] ? fecha(x) : k === "celular" ? String(x.v).replace(/\.0+$/, "").trim() : k === "sangre" ? String(x.v).replace(/\s/g, "").toUpperCase() : String(x.v).trim();
+            var v = FECHAS_COND[k] ? fecha(x) : k === "celular" ? celular(x.v) : k === "sangre" ? String(x.v).replace(/\s/g, "").toUpperCase() : String(x.v).trim();
             if (v) d[k] = VENCE[k] && d[k] > v ? d[k] : v;
           });
         }
@@ -244,7 +247,8 @@
     descargues.forEach(function (o, i) { o.ord = i + 1; o.id = "d" + pad3(i + 1); });
     var cargues = parsed.cargues.map(function (o, i) { var c = strip(o); c.ord = i + 1; c.id = "c" + pad3(i + 1); return c; });
     return {
-      result: { listas: Object.assign({}, parsed.listas, (cur.listas || {}).reportes ? { reportes: cur.listas.reportes } : {}), ordenes: ordenes, cargues: cargues, descargues: descargues },
+      /* El Excel mensual no trae reportes de puertos ni conductores: se conservan los que ya hay en el panel. */
+      result: { listas: Object.assign({}, parsed.listas, (cur.listas || {}).reportes ? { reportes: cur.listas.reportes } : {}, (cur.listas || {}).conductores ? { conductores: cur.listas.conductores } : {}), ordenes: ordenes, cargues: cargues, descargues: descargues },
       carry: carry.map(function (x) { return { orden: x.o.orden, producto: x.o.producto, motonave: x.o.motonave, transportadora: x.o.transportadora, pedidos: x.e.pedidos, llegaron: x.e.llegaron, faltan: x.e.faltan, estado: x.e.estado }; }),
       carryDescargues: carryDesc.length,
       antes: { ordenes: cur.ordenes.length, cargues: cur.cargues ? cur.cargues.length : 0, descargues: cur.descargues.length },
