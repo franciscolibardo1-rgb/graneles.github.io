@@ -200,7 +200,7 @@
             var k = f[0]; if (k === "cc" || col[k] == null) return;
             var x = cell(r, col[k]); if (k === "licencia" && (!x || x.v == null || x.v === "") && col.licencia2 != null) x = cell(r, col.licencia2);
             if (!x || x.t === "e" || x.v == null || String(x.v).trim() === "") return;
-            var v = FECHAS_COND[k] ? fecha(x) : k === "celular" ? celular(x.v) : k === "sangre" ? String(x.v).replace(/\s/g, "").toUpperCase() : String(x.v).trim();
+            var v = FECHAS_COND[k] ? fecha(x) : k === "celular" ? celular(x.v) : k === "sangre" ? String(x.v).replace(/\s/g, "").toUpperCase().replace(/^0/, "O") : String(x.v).trim();
             if (v) d[k] = VENCE[k] && d[k] > v ? d[k] : v;
           });
         }
