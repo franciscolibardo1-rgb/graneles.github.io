@@ -59,21 +59,24 @@
   /* Asigna a cada descargue su orden (puerto + motonave + BL + transportadora),
      por fecha de salida y respetando los vehículos de cada orden.
      Devuelve Map(id descargue -> número de orden | "SIN ORDEN" | "EXCEDE ORDEN" | "") */
+  function ordKey(o) { return [normPuerto(o.puerto), up(o.motonave).trim(), up(o.bl).trim(), up(o.transportadora).trim()].join("|"); }
+  function descKey(d, eq) {
+    var mot = String(d.motonave == null ? "" : d.motonave), i = mot.indexOf(":"); if (i > -1) mot = mot.slice(0, i);
+    return [normPuerto(d.puerto), up(mot).trim(), up(d.bl).trim(), normTransp(eq, d.transportadora)].join("|");
+  }
   function computeRip(desc, ordenes, equivList) {
     var eq = buildEquiv(equivList), out = new Map();
     var ordKeys = new Map();
     ordenes.forEach(function (o) {
       if (o.orden == null || o.orden === "") return;
-      var k = [normPuerto(o.puerto), up(o.motonave).trim(), up(o.bl).trim(), up(o.transportadora).trim()].join("|");
+      var k = ordKey(o);
       if (!ordKeys.has(k)) ordKeys.set(k, []);
       ordKeys.get(k).push(o);
     });
     var groups = new Map();
     desc.forEach(function (d) {
       if (!d.placa) { out.set(d.id, ""); return; }
-      var mot = String(d.motonave == null ? "" : d.motonave);
-      var i = mot.indexOf(":"); if (i > -1) mot = mot.slice(0, i);
-      var k = [normPuerto(d.puerto), up(mot).trim(), up(d.bl).trim(), normTransp(eq, d.transportadora)].join("|");
+      var k = descKey(d, eq);
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k).push(d);
     });
@@ -175,6 +178,30 @@
   }
 
 
+  /* Carros de los reportes de puerto que pueden pasar a Descargues: los que tienen una orden registrada
+     (puerto + motonave + BL + transportadora) con cupo de vehículos y aún no están en Descargues.
+     Un carro se reconoce por placa + fecha de salida. Los demás esperan en el reporte. */
+  function descarguesPorPasar(reportes, descargues, ordenes, equivList) {
+    var eq = buildEquiv(equivList), cupo = new Map(), ya = new Set(), cand = [], out = [];
+    ordenes.forEach(function (o) { if (typeof o.orden === "number") { var k = ordKey(o); cupo.set(k, (cupo.get(k) || 0) + (Number(o.vehiculos) || 0)); } });
+    descargues.forEach(function (d) {
+      ya.add(up(d.placa).trim() + "|" + String(d.salida || "").slice(0, 16));
+      var k = descKey(d, eq); if (d.placa && cupo.has(k)) cupo.set(k, cupo.get(k) - 1);
+    });
+    Object.keys(reportes || {}).forEach(function (puerto) {
+      ((reportes[puerto] || {}).filas || []).forEach(function (f) {
+        var d = Object.assign({}, f, { puerto: puerto }), k = up(d.placa).trim() + "|" + String(d.salida || "").slice(0, 16);
+        if (!d.placa || ya.has(k)) return;
+        ya.add(k); cand.push(d);
+      });
+    });
+    cand.sort(function (a, b) { return toMs(a.salida) - toMs(b.salida); }).forEach(function (d) {
+      var k = descKey(d, eq);
+      if ((cupo.get(k) || 0) > 0) { cupo.set(k, cupo.get(k) - 1); out.push(d); }
+    });
+    return out;
+  }
+
   /* Nombre de la lista más parecido (distancia de edición <= max), para corregir errores de lectura. */
   function closest(s, list, max) {
     s = up(s).replace(/\s+/g, " ").trim();
@@ -228,7 +255,7 @@
 
   var Logic = {
     DIAS: DIAS, computeRip: computeRip, estadoOrdenes: estadoOrdenes, monthWeeks: monthWeeks, resumenMatriz: resumenMatriz,
-    parseNum: parseNum, parseOrdenOcr: parseOrdenOcr, closest: closest, dayName: dayName, ddmmyyyy: ddmmyyyy, ddmm: ddmm, addDays: addDays, mondayOf: mondayOf, isoWeek: isoWeek,
+    parseNum: parseNum, parseOrdenOcr: parseOrdenOcr, closest: closest, descarguesPorPasar: descarguesPorPasar, normTransp: function (list, s) { return normTransp(buildEquiv(list), s); }, dayName: dayName, ddmmyyyy: ddmmyyyy, ddmm: ddmm, addDays: addDays, mondayOf: mondayOf, isoWeek: isoWeek,
     isoFromDate: isoFromDate, dateFromIso: dateFromIso, daysInMonth: daysInMonth, toMs: toMs
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Logic; else root.Logic = Logic;

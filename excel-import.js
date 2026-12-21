@@ -96,6 +96,39 @@
     return { listas: listas, ordenes: ordenes, cargues: cargues, descargues: desc };
   }
 
+  /* Reporte semanal de un puerto. El usuario dice de qué puerto es; aquí solo se reconoce el formato.
+     RIVERPORT (Crystal Reports): Orden, Placa, Fecha, Peso, Artículo, Destino… con una columna corrida
+     desde Destino, así que se lee por posición. */
+  var FORMATOS = [
+    { nombre: "RIVERPORT", firma: ["ORDEN", "PLACA", "FECHA", "PESO"], col: { placa: 1, salida: 2, peso: 3, articulo: 4, transportadora: 7, motonave: 8, bl: 9 } }
+  ];
+  function parseReporte(XLSX, buf) {
+    var ini = new TextDecoder().decode(new Uint8Array(buf).subarray(0, 4000));
+    if (/Excel Workbook Frameset|fnBuildFrameset/i.test(ini))
+      throw new Error("Este archivo no trae los datos: es la portada de una página web de Excel. Ábralo en Excel, guárdelo como .xlsx y cárguelo de nuevo.");
+    var wb = XLSX.read(buf, { type: "array" }), ws = wb.Sheets[wb.SheetNames[0]];
+    var rows = ws && ws["!ref"] ? XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null }) : [];
+    function u(v) { return String(v == null ? "" : v).trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
+    for (var h = 0; h < Math.min(rows.length, 20); h++) {
+      var head = rows[h].map(u);
+      for (var fi = 0; fi < FORMATOS.length; fi++) {
+        var F = FORMATOS[fi];
+        if (!F.firma.every(function (x, i) { return head[i] === x; })) continue;
+        var filas = [];
+        rows.slice(h + 1).forEach(function (r) {
+          var g = function (k) { var v = r[F.col[k]]; return typeof v === "string" ? v.trim() : v; };
+          var placa = g("placa"), sal = g("salida");
+          if (!placa || typeof placa !== "string" || !/^[A-Z]{3}\s?\d{3}$/i.test(placa)) return;
+          var salida = typeof sal === "number" ? ymd(sal) + "T" + hm(sal - Math.floor(sal)) : normSal(String(sal || ""));
+          filas.push({ placa: placa.toUpperCase().replace(/\s/g, ""), salida: salida, peso: typeof g("peso") === "number" ? g("peso") : (Number(String(g("peso") || "").replace(/[.,]/g, "")) || 0),
+            articulo: g("articulo") || "", transportadora: g("transportadora") || "", motonave: g("motonave") || "", bl: g("bl") == null ? "" : String(g("bl")) });
+        });
+        return { formato: F.nombre, filas: filas };
+      }
+    }
+    throw new Error("No reconozco el formato de este reporte. Envíe una copia al encargado del panel para agregarlo.");
+  }
+
   function normSal(x) {
     var m = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::\d{2})?\s*(a\. m\.|p\. m\.)?\s*$/.exec(x);
     if (!m) return x;
@@ -129,7 +162,7 @@
     descargues.forEach(function (o, i) { o.ord = i + 1; o.id = "d" + pad3(i + 1); });
     var cargues = parsed.cargues.map(function (o, i) { var c = strip(o); c.ord = i + 1; c.id = "c" + pad3(i + 1); return c; });
     return {
-      result: { listas: parsed.listas, ordenes: ordenes, cargues: cargues, descargues: descargues },
+      result: { listas: Object.assign({}, parsed.listas, (cur.listas || {}).reportes ? { reportes: cur.listas.reportes } : {}), ordenes: ordenes, cargues: cargues, descargues: descargues },
       carry: carry.map(function (x) { return { orden: x.o.orden, producto: x.o.producto, motonave: x.o.motonave, transportadora: x.o.transportadora, pedidos: x.e.pedidos, llegaron: x.e.llegaron, faltan: x.e.faltan, estado: x.e.estado }; }),
       carryDescargues: carryDesc.length,
       antes: { ordenes: cur.ordenes.length, cargues: cur.cargues ? cur.cargues.length : 0, descargues: cur.descargues.length },
@@ -139,6 +172,6 @@
   }
   function pad3(n) { return String(n).padStart(3, "0"); }
 
-  var api = { parse: parse, plan: plan, normSal: normSal };
+  var api = { parse: parse, plan: plan, normSal: normSal, parseReporte: parseReporte };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.ExcelImport = api;
 })(typeof window !== "undefined" ? window : this);

@@ -113,14 +113,31 @@
   }
   function patch(coll, id, data) {
     if (S.ro || !S.db) return Promise.resolve();
-    return enqueue(coll + "/" + id, function () { return S.db.doc(coll + "/" + id).update(data); }).catch(onWriteError);
+    var pr = enqueue(coll + "/" + id, function () { return S.db.doc(coll + "/" + id).update(data); }).catch(onWriteError);
+    if (coll === "ordenes") pr.then(pasarReportes);
+    return pr;
   }
   function nextOrd(arr) { return arr.reduce(function (m, r) { return Math.max(m, r.ord || 0); }, 0) + 1; }
   function create(coll, data) {
     if (S.ro || !S.db) return Promise.resolve();
     var arr = S[coll], ref = S.db.collection(coll).doc();
     var body = Object.assign({ ord: nextOrd(arr) }, data);
-    return enqueue(coll + "/" + ref.id, function () { return ref.set(body); }).catch(onWriteError);
+    var pr = enqueue(coll + "/" + ref.id, function () { return ref.set(body); }).catch(onWriteError);
+    if (coll === "ordenes") pr.then(pasarReportes);
+    return pr;
+  }
+  /* Pasa a Descargues los carros de los reportes de puerto cuya orden ya está registrada. */
+  var pasados = new Set();
+  function pasarReportes() {
+    if (S.ro || !S.db) return;
+    var nuevos = Lg.descarguesPorPasar(LST().reportes, S.descargues, S.ordenes, LST().equivalencias);
+    if (!nuevos.length) return;
+    var base = nextOrd(S.descargues);
+    nuevos.forEach(function (d, i) {
+      create("descargues", Object.assign({ ord: base + i, ptm: "", tis: "", turno: null, fechaDescargue: "", hora: "", remesa: "", conductor: "" }, d));
+    });
+    nuevos.forEach(function (d) { pasados.add(d.placa + "|" + d.salida); });
+    toast(nuevos.length === 1 ? "Se pasó 1 carro del reporte del puerto a Descargues." : "Se pasaron " + nuevos.length + " carros de los reportes de puerto a Descargues.");
   }
   function removeRow(coll, id, data) {
     if (S.ro || !S.db) return;
@@ -539,7 +556,8 @@
     var fu = selectField("Puerto", "d-puerto", function () { return LST().puertos; }, function () { return S.dq.puerto; }, function (v) { S.dq.puerto = v; grid.resetPage(); }, "Todos");
     var ob = el("button", "btn", "Recientes primero"); ob.type = "button";
     var add = el("button", "btn primary", "+ Descargue"); add.type = "button";
-    f.appendChild(fq); f.appendChild(fe.el); f.appendChild(fu.el); f.appendChild(ob); f.appendChild(add);
+    var rp = el("button", "btn", "Reportes de puertos"); rp.type = "button"; rp.addEventListener("click", dialogoReportes);
+    f.appendChild(fq); f.appendChild(fe.el); f.appendChild(fu.el); f.appendChild(ob); f.appendChild(add); f.appendChild(rp);
     si.addEventListener("input", function () { S.dq.q = si.value; grid.resetPage(); renderCurrent(); });
     ob.addEventListener("click", function () { S.dq.recientes = !S.dq.recientes; renderCurrent(); });
     add.addEventListener("click", function () {
@@ -939,6 +957,58 @@
       close(); toast("Orden " + orden + " guardada.");
     });
     ov.appendChild(box); document.body.appendChild(ov); F.orden.focus();
+  }
+
+  /* ---------- reportes semanales de los puertos ---------- */
+  function dialogoReportes() {
+    var ov = el("div", "dlg-ov"), box = el("div", "dlg dlg-narrow"), list = el("div", "rep-list"), fi = el("input"), target = "";
+    fi.type = "file"; fi.accept = ".xls,.xlsx"; fi.hidden = true;
+    box.appendChild(el("h2", null, "Reportes de puertos"));
+    box.appendChild(el("p", "help", "Cargue el Excel de la semana en el puerto que corresponde. Cada carro pasa a Descargues solo cuando su orden está registrada; los demás esperan aquí."));
+    box.appendChild(list); box.appendChild(fi);
+    var row = el("div", "dlg-actions"), cerrar = el("button", "btn", "Cerrar"); cerrar.type = "button"; row.appendChild(cerrar); box.appendChild(row);
+    function close() { ov.remove(); }
+    cerrar.addEventListener("click", close);
+    ov.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+    function draw() {
+      list.textContent = "";
+      var reps = LST().reportes || {}, ya = new Set(pasados), nuestras = new Set(LST().transportadoras);
+      S.descargues.forEach(function (d) { ya.add(String(d.placa || "").toUpperCase() + "|" + String(d.salida || "").slice(0, 16)); });
+      LST().puertos.forEach(function (pu) {
+        var r = reps[pu], it = el("div", "rep"), txt = el("div"), b = el("button", "btn sm", r ? "Cargar otro Excel" : "Cargar Excel");
+        txt.appendChild(el("b", null, pu));
+        if (r) {
+          var esp = (r.filas || []).filter(function (f) { return !ya.has(f.placa + "|" + f.salida); });
+          txt.appendChild(el("span", null, r.archivo + " · " + r.fecha + " · " + r.filas.length + " carros · " + (r.filas.length - esp.length) + " en Descargues · " + esp.length + " esperando orden"));
+          var g = {}, otros = 0;
+          esp.forEach(function (f) {
+            var t = Lg.normTransp(LST().equivalencias, f.transportadora);
+            if (!nuestras.has(t)) { otros++; return; }
+            var k = String(f.motonave).split(":")[0] + " · BL " + f.bl + " · " + t; g[k] = (g[k] || 0) + 1;
+          });
+          var ks = Object.keys(g), ul = el("ul");
+          ks.forEach(function (k) { ul.appendChild(el("li", null, k + " (" + g[k] + (g[k] === 1 ? " carro)" : " carros)"))); });
+          if (otros) ul.appendChild(el("li", "otros", otros + (otros === 1 ? " carro" : " carros") + " de transportadoras que no están en Listas (otros clientes); no pasan a Descargues."));
+          if (ks.length || otros) txt.appendChild(ul);
+        } else txt.appendChild(el("span", null, "Sin reporte cargado."));
+        b.type = "button"; b.addEventListener("click", function () { if (S.ro) { toast("Está en modo lectura."); return; } target = pu; fi.click(); });
+        it.appendChild(txt); it.appendChild(b); list.appendChild(it);
+      });
+    }
+    fi.addEventListener("change", function () {
+      var file = fi.files[0]; fi.value = ""; if (!file) return;
+      file.arrayBuffer().then(function (buf) {
+        var r = window.ExcelImport.parseReporte(window.XLSX, buf);
+        if (!r.filas.length) { toast("El reporte no trae carros."); return; }
+        var reps = Object.assign({}, LST().reportes || {}), prev = (reps[target] || {}).filas || [], seen = {};
+        /* Se suman a lo anterior (sin repetir) para no perder carros que siguen esperando orden; se guardan 60 días. */
+        var lim = Lg.addDays(r.filas.map(function (f) { return f.salida.slice(0, 10); }).sort().pop(), -60);
+        var filas = r.filas.concat(prev).filter(function (f) { var k = f.placa + "|" + f.salida; if (seen[k] || f.salida.slice(0, 10) < lim) return false; seen[k] = 1; return true; });
+        reps[target] = { archivo: file.name, fecha: Lg.ddmmyyyy(todayIso()), filas: filas };
+        return saveListas({ reportes: reps }).then(function () { toast("Reporte de " + target + " cargado: " + r.filas.length + " carros."); pasarReportes(); draw(); });
+      }).catch(function (e) { toast((e && e.message) || "No se pudo leer el reporte."); });
+    });
+    draw(); ov.appendChild(box); document.body.appendChild(ov); cerrar.focus();
   }
 
   /* ---------- exportar a Excel ---------- */
