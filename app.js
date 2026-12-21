@@ -128,6 +128,11 @@
   }
   /* Pasa a Descargues los carros de los reportes de puerto cuya orden ya está registrada. */
   var pasados = new Set(), ultimoPase = 0;
+  function mensajePase() {
+    return ultimoPase ? (ultimoPase === 1 ? "Pasó 1 carro" : "Pasaron " + ultimoPase + " carros") + " de los reportes de puertos a Descargues."
+      : Object.keys(LST().reportes || {}).length ? "Aún no hay carros de esta orden en los reportes de puertos; pasarán cuando cargue el reporte que los traiga."
+      : "No hay reportes de puertos cargados: cárguelos en Descargues → Reportes de puertos para que sus carros pasen.";
+  }
   function pasarReportes() {
     ultimoPase = 0;
     if (S.ro || !S.db) return;
@@ -545,7 +550,11 @@
       onEdit: function (id, key, val, d) {
         var p = {}; p[key] = val;
         if (key === "vehiculos" && (!d.kilos || d.kilos === (Number(d.vehiculos) || 0) * kpv())) p.kilos = val * kpv();
-        patch("ordenes", id, p);
+        var o = Object.assign({}, d, p), clave = ["orden", "puerto", "motonave", "bl", "transportadora", "vehiculos"];
+        patch("ordenes", id, p).then(function () {
+          /* Con los datos clave completos, decir qué pasó con sus carros (igual que al guardar desde imagen). */
+          if (clave.indexOf(key) > -1 && clave.every(function (k) { return o[k] != null && o[k] !== "" && o[k] !== 0; })) toast("Orden " + o.orden + ": " + mensajePase());
+        });
       },
       onDelete: function (id, d) { removeRow("ordenes", id, d); }
     });
@@ -955,14 +964,9 @@
       var orden = Lg.parseNum(F.orden.value);
       if (typeof orden !== "number") { toast("Escriba el número de orden."); F.orden.focus(); return; }
       var kilos = Lg.parseNum(F.kilos.value), vehiculos = Lg.parseNum(F.vehiculos.value);
-      var hayReportes = Object.keys(LST().reportes || {}).length > 0;
       create("ordenes", { orden: orden, puerto: F.puerto.value, producto: F.producto.value, motonave: F.motonave.value.trim().toUpperCase(), bl: F.bl.value.trim(),
         importacion: F.importacion.value.trim().toUpperCase(), transportadora: F.transportadora.value, kilos: typeof kilos === "number" ? kilos : 0,
-        vehiculos: typeof vehiculos === "number" ? vehiculos : 0, obs: F.obs.value.trim() }).then(function () {
-        toast("Orden " + orden + " guardada. " + (ultimoPase ? (ultimoPase === 1 ? "Pasó 1 carro" : "Pasaron " + ultimoPase + " carros") + " de los reportes de puertos a Descargues."
-          : hayReportes ? "Aún no hay carros de esta orden en los reportes de puertos; pasarán cuando cargue el reporte que los traiga."
-          : "No hay reportes de puertos cargados: cárguelos en Descargues para que sus carros pasen."));
-      });
+        vehiculos: typeof vehiculos === "number" ? vehiculos : 0, obs: F.obs.value.trim() }).then(function () { toast("Orden " + orden + " guardada. " + mensajePase()); });
       close();
     });
     ov.appendChild(box); document.body.appendChild(ov); F.orden.focus();
