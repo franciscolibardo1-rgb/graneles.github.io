@@ -37,6 +37,8 @@ button,input,select{font:inherit;color:inherit}
 /* estructura */
 .app{display:grid;grid-template-columns:230px minmax(0,1fr);min-height:100%}
 .side{background:var(--side);color:var(--side-ink);border-right:1px solid var(--side-line);display:flex;flex-direction:column;gap:18px;padding:20px 12px}
+/* En escritorio la barra queda fija a la altura de la ventana: el lema y "En vivo" siempre al pie, aunque la página sea larga. */
+@media (min-width:901px){.side{position:sticky;top:0;align-self:start;height:100vh;height:100dvh;overflow-y:auto}}
 .brand{padding:0 8px}
 .brand .logo{display:block;height:44px;width:auto;margin-bottom:10px}
 .brand b{display:block;font:700 22px/1.05 var(--display);color:var(--brand-ink);letter-spacing:.01em}
