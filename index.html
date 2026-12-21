@@ -7,11 +7,11 @@
 <meta name="claude:search" content="Panel de control de granel: cargues por semana, órdenes de importación, descargues recibidos, estado de cada orden y resumen mensual por transportadora y producto. Reemplaza un libro de Excel con tablas editables que se sincronizan en vivo entre varias personas, más una pantalla de inicio con alertas y cifras clave.">
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-<script>try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<script>var t;try{t=localStorage.getItem("tema")}catch(e){}document.documentElement.setAttribute("data-theme",t||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"))</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261221z">
+<link rel="stylesheet" href="style.css?v=20261222a">
 </head>
 <body>
 <div class="app">
@@ -43,9 +43,9 @@
 <datalist id="dl-equiv"></datalist>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <!-- Rama no-oficial: modo local, sin Supabase. Para volver a Supabase, cargar supabase-js, config.js y sbdb.js en lugar de localdb.js. -->
-<script src="localdb.js?v=20261221z"></script>
-<script src="logic.js?v=20261221z"></script>
-<script src="excel-import.js?v=20261221z"></script>
-<script src="app.js?v=20261221z"></script>
+<script src="localdb.js?v=20261222a"></script>
+<script src="logic.js?v=20261222a"></script>
+<script src="excel-import.js?v=20261222a"></script>
+<script src="app.js?v=20261222a"></script>
 </body>
 </html>

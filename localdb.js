@@ -59,8 +59,6 @@
       listas = Object.assign({}, obj.listas || {}); emit("listas");
       return guardar().then(function () { return n; });
     },
-    importAll: function (obj) { return window.SBDB.replaceAll(obj); },
-    faltaColumna: function () { return false; },
     /* "Cerrar sesión" no aplica: en modo local ofrece borrar los datos de este navegador. */
     signOut: function () {
       if (confirm("¿Borrar todos los datos del modo local guardados en este navegador? Esta acción no se puede deshacer.")) { localStorage.removeItem(CLAVE); location.reload(); }

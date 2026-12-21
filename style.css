@@ -1,4 +1,4 @@
-/* Dos temas, elegidos con el botón de la barra lateral (por defecto, el del sistema):
+/* Dos temas; el script del <head> fija data-theme con la elección guardada o, si no hay, la del sistema:
    - Claro "Italcol": blanco con títulos y acentos naranja de la marca (#F66A01, barra de OneDrive). Para letra pequeña
      sobre naranja o naranja sobre blanco se usa naranja quemado #C2410C (5,2:1); el naranja de marca va en títulos grandes y bordes.
    - Oscuro: azul marino del libro de Excel.
@@ -13,12 +13,6 @@
   --display:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;--body:"Barlow",system-ui,-apple-system,"Segoe UI",sans-serif;
   color-scheme:light;
 }
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
-  --bg:#0d1522;--surface:#142033;--ink:#e6edf7;--muted:#93a4bb;--line:#26364d;--head:#192a42;
-  --bad:#ff8f86;--bad-soft:#3a1d1f;--warn:#f0b957;--warn-soft:#3a2f14;--good:#5fd18b;--good-soft:#14301f;--info-soft:#17304d;
-  --navy:#1f3864;--blue:#5aa2e0;--sky:#1b2d47;--mid:#3b5f87;--on-blue:#0d1522;--focus:#6fb3ef;--title:#cfe2f8;
-  --side:#0f2243;--side-ink:#c9d9ee;--side-hover:rgba(255,255,255,.08);--side-active:rgba(255,255,255,.14);--side-active-ink:#fff;--side-line:rgba(255,255,255,.14);--brand-ink:#fff;--brand:#0f2243;
-  color-scheme:dark}}
 :root[data-theme="dark"]{
   --bg:#0d1522;--surface:#142033;--ink:#e6edf7;--muted:#93a4bb;--line:#26364d;--head:#192a42;
   --bad:#ff8f86;--bad-soft:#3a1d1f;--warn:#f0b957;--warn-soft:#3a2f14;--good:#5fd18b;--good-soft:#14301f;--info-soft:#17304d;
@@ -56,7 +50,6 @@ button,input,select{font:inherit;color:inherit}
 .lema-oscuro{display:none}
 :root[data-theme="dark"] .lema-claro{display:none}
 :root[data-theme="dark"] .lema-oscuro{display:block}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .lema-claro{display:none}:root:not([data-theme="light"]) .lema-oscuro{display:block}}
 .sync{margin-top:12px;padding:0 8px;font-size:13px;display:flex;align-items:center;gap:8px}
 .dot{width:9px;height:9px;border-radius:50%;background:#8aa0bd;flex:none}
 .sync[data-s="live"] .dot{background:#4cd08a}

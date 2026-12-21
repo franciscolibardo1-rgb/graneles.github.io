@@ -10,19 +10,10 @@
   var DB_NAME = { kilosManual: "kilos_manual", fechaDescargue: "fecha_descargue" };
   var APP_NAME = { kilos_manual: "kilosManual", fecha_descargue: "fechaDescargue" };
   var sb, subs = {}, cache = {}, listasCache = null;
-  /* Columnas que el panel conoce pero que aún no existen en Supabase (p. ej. "cc" antes de correr el SQL del README):
-     se dejan de enviar y se avisa, para que lo demás se siga guardando. */
-  var sinColumna = {};
-  async function conReintento(coll, fn) {
-    var res = await fn(), m = res.error && /'(\w+)' column/.exec(res.error.message || "");
-    if (m && COLS[coll].map(function (k) { return DB_NAME[k] || k; }).indexOf(m[1]) > -1 && !sinColumna[m[1]]) { sinColumna[m[1]] = true; res = await fn(); }
-    return res;
-  }
-
   function toRow(coll, data) {
     var row = {}, ok = COLS[coll];
     Object.keys(data).forEach(function (k) {
-      if (ok.indexOf(k) < 0 || sinColumna[DB_NAME[k] || k]) return;
+      if (ok.indexOf(k) < 0) return;
       var v = data[k];
       if (v === undefined) return;
       if (k === "fecha" || k === "fechaDescargue") { if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) v = null; }
@@ -62,11 +53,8 @@
     var prev = m.get(id), nextDoc = mode === "set" ? Object.assign({}, data) : Object.assign({}, prev || {}, data);
     if (mode === "set") m.set(id, nextDoc); else if (prev) m.set(id, nextDoc);
     emit(coll);
-    var res;
-    res = await conReintento(coll, function () {
-      return mode === "set" ? sb.from(TABLE[coll]).upsert(Object.assign({ id: id }, toRow(coll, data), { updated_at: new Date().toISOString() }))
-        : sb.from(TABLE[coll]).update(Object.assign(toRow(coll, data), { updated_at: new Date().toISOString() })).eq("id", id);
-    });
+    var row = Object.assign(toRow(coll, data), { updated_at: new Date().toISOString() });
+    var res = mode === "set" ? await sb.from(TABLE[coll]).upsert(Object.assign({ id: id }, row)) : await sb.from(TABLE[coll]).update(row).eq("id", id);
     if (res.error) { if (prev) m.set(id, prev); else m.delete(id); emit(coll); fail(res.error); }
   }
   async function delColl(coll, id) {
@@ -158,9 +146,8 @@
       for (var coll in TABLE) {
         var docs = obj[coll] || [], keep = new Set(docs.map(function (d) { return d.id; }));
         for (var i = 0; i < docs.length; i += 200) {
-          var part = docs.slice(i, i + 200), rows = part;
-          var r = await conReintento(coll, function () { rows = part.map(function (d) { return Object.assign({ id: d.id }, toRow(coll, d)); }); return sb.from(TABLE[coll]).upsert(rows); });
-          if (r.error) fail(r.error);
+          var rows = docs.slice(i, i + 200).map(function (d) { return Object.assign({ id: d.id }, toRow(coll, d)); });
+          var r = await sb.from(TABLE[coll]).upsert(rows); if (r.error) fail(r.error);
           n += rows.length;
         }
         var sobran = Array.from((cache[coll] || new Map()).keys()).filter(function (id) { return !keep.has(id); });
@@ -172,22 +159,6 @@
       await writeListas(obj.listas, "set");
       return n;
     },
-    importAll: async function (obj) {
-      var n = 0;
-      for (var coll in TABLE) {
-        var docs = obj[coll] || [];
-        for (var i = 0; i < docs.length; i += 200) {
-          var part = docs.slice(i, i + 200), rows = part;
-          var r = await conReintento(coll, function () { rows = part.map(function (d) { return Object.assign({ id: d.id }, toRow(coll, d)); }); return sb.from(TABLE[coll]).upsert(rows); });
-          if (r.error) fail(r.error);
-          n += rows.length;
-        }
-        await loadAll(coll); emit(coll);
-      }
-      if (obj.listas) { await writeListas(obj.listas, "set"); n++; }
-      return n;
-    },
-    faltaColumna: function (c) { return !!sinColumna[c]; },
     signOut: async function () { if (sb) { await sb.auth.signOut(); location.reload(); } },
     connect: function () {
       var cfg = window.SB_CONFIG;

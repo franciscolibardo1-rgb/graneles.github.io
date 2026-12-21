@@ -1,4 +1,4 @@
-/* Panel de programación de granel. Datos compartidos en vivo con la capacidad db del artefacto. */
+/* Panel de programación de granel: pantallas, tablas editables y avisos. Las reglas de cálculo están en logic.js y los datos se leen y escriben con window.SBDB. */
 (function () {
   "use strict";
   var Lg = window.Logic;
@@ -651,8 +651,7 @@
         if (document.activeElement !== si) si.value = S.dq.q;
         fe.sync(); fu.sync(); ob.textContent = S.dq.recientes ? "Recientes primero" : "Antiguos primero";
         var sin = 0, exc = 0; derived().rip.forEach(function (v) { if (v === "SIN ORDEN") sin++; else if (v === "EXCEDE ORDEN") exc++; });
-        info.textContent = fmtN(S.descargues.length) + " descargues · " + sin + " sin orden · " + exc + " exceden su orden" +
-          (window.SBDB && window.SBDB.faltaColumna && window.SBDB.faltaColumna("cc") ? " · Falta crear la columna cc en Supabase: la cédula no se está guardando (vea el README)." : "");
+        info.textContent = fmtN(S.descargues.length) + " descargues · " + sin + " sin orden · " + exc + " exceden su orden";
         grid.update(force);
       }
     };
@@ -896,7 +895,7 @@
     var acts = el("div", "acts"); nav.after(acts);
     /* Tema claro (Italcol) u oscuro; se recuerda en este navegador. */
     var tm = el("a"); tm.href = "#";
-    function temaActual() { return document.documentElement.getAttribute("data-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); }
+    function temaActual() { return document.documentElement.getAttribute("data-theme"); }
     function rotular() { tm.textContent = temaActual() === "dark" ? "Modo claro" : "Modo oscuro"; }
     tm.addEventListener("click", function (e) {
       e.preventDefault(); var t = temaActual() === "dark" ? "light" : "dark";
@@ -905,7 +904,7 @@
     rotular(); acts.appendChild(tm);
     var ex = el("a", null, "Descargar Excel"); ex.href = "#";
     ex.addEventListener("click", function (e) { e.preventDefault(); exportXlsx(); }); acts.appendChild(ex);
-    if (window.SBDB && !(window.claude && window.claude.use)) {
+    {
       var im = el("a", null, "Agregar Excel"); im.href = "#";
       var fi = document.createElement("input"); fi.type = "file"; fi.accept = ".xlsx,.xlsm,.xls"; fi.hidden = true;
       im.addEventListener("click", function (e) { e.preventDefault(); if (S.ro) { toast("Está en modo lectura."); return; } fi.click(); });
@@ -924,8 +923,16 @@
       dialogoImportar(file.name, plan);
     }).catch(function (e) { toast((e && e.message) || "No se pudo leer el Excel."); });
   }
+  /* Ventana modal: fondo, cierre con Escape y limpieza. Devuelve la caja, cerrar() y abrir(foco). */
+  function dialogo(tag, cls, alCerrar) {
+    var ov = el("div", "dlg-ov"), box = el(tag, "dlg " + (cls || ""));
+    function cerrar() { ov.remove(); if (alCerrar) alCerrar(); }
+    ov.addEventListener("keydown", function (e) { if (e.key === "Escape") cerrar(); });
+    ov.appendChild(box);
+    return { box: box, cerrar: cerrar, abrir: function (foco) { document.body.appendChild(ov); if (foco) foco.focus(); } };
+  }
   function dialogoImportar(nombre, plan) {
-    var ov = el("div", "dlg-ov"), box = el("div", "dlg dlg-narrow");
+    var D = dialogo("div", "dlg-narrow"), box = D.box;
     function p(t, b) { var x = el("p", "dlg-p" + (b ? " b" : ""), t); box.appendChild(x); return x; }
     box.appendChild(el("h2", null, "Agregar Excel: " + nombre));
     p("Se van a reemplazar TODAS las tablas con la información del Excel.");
@@ -944,16 +951,16 @@
     p("Antes de reemplazar se descarga una copia en Excel de lo que hay ahora.");
     var row = el("div", "dlg-actions"), no = el("button", "btn", "Cancelar"), si = el("button", "btn primary", "Reemplazar todo");
     no.type = si.type = "button"; row.appendChild(no); row.appendChild(si);
-    no.addEventListener("click", function () { ov.remove(); });
+    no.addEventListener("click", D.cerrar);
     si.addEventListener("click", async function () {
       si.disabled = no.disabled = true; si.textContent = "Cargando…";
       try {
-        try { await exportXlsx(); } catch (e) {}
+        try { exportXlsx(); } catch (e) {}
         var n = await window.SBDB.replaceAll(plan.result);
-        ov.remove(); S.ver++; schedule(); toast("Listo: se cargaron " + n + " registros.");
-      } catch (e) { ov.remove(); toast("No se pudo cargar el Excel. Se descargó una copia de lo anterior; revise su conexión e inténtelo de nuevo."); }
+        D.cerrar(); S.ver++; schedule(); toast("Listo: se cargaron " + n + " registros.");
+      } catch (e) { D.cerrar(); toast("No se pudo cargar el Excel. Se descargó una copia de lo anterior; revise su conexión e inténtelo de nuevo."); }
     });
-    box.appendChild(row); ov.appendChild(box); document.body.appendChild(ov);
+    box.appendChild(row); D.abrir();
   }
 
   /* ---------- leer una orden desde la captura del correo (OCR en el navegador, la imagen no sale del equipo) ---------- */
@@ -1023,7 +1030,7 @@
     return notas;
   }
   function dialogoOrden(o, url, notas) {
-    var ov = el("div", "dlg-ov"), box = el("form", "dlg"), grid = el("div", "dlg-grid"), F = {};
+    var D = dialogo("form", "", function () { URL.revokeObjectURL(url); }), box = D.box, grid = el("div", "dlg-grid"), F = {};
     box.appendChild(el("h2", null, "Nueva orden desde imagen"));
     box.appendChild(el("p", "help", "Revise los datos contra la captura y corrija lo que haga falta. Los campos en rojo no se pudieron leer."));
     var body = el("div", "dlg-body"), pic = el("img"); pic.src = url; pic.alt = "Captura de la orden"; body.appendChild(pic); body.appendChild(grid); box.appendChild(body);
@@ -1049,9 +1056,7 @@
     F.orden.addEventListener("input", check); check();
     var row = el("div", "dlg-actions"), no = el("button", "btn", "Cancelar"), si = el("button", "btn primary", "Guardar orden");
     no.type = "button"; si.type = "submit"; row.appendChild(no); row.appendChild(si); box.appendChild(row);
-    function close() { ov.remove(); URL.revokeObjectURL(url); }
-    no.addEventListener("click", close);
-    ov.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+    no.addEventListener("click", D.cerrar);
     box.addEventListener("submit", function (e) {
       e.preventDefault();
       var orden = Lg.parseNum(F.orden.value);
@@ -1060,22 +1065,20 @@
       create("ordenes", { orden: orden, puerto: F.puerto.value, producto: F.producto.value, motonave: F.motonave.value.trim().toUpperCase(), bl: F.bl.value.trim(),
         importacion: F.importacion.value.trim().toUpperCase(), transportadora: F.transportadora.value, kilos: typeof kilos === "number" ? kilos : 0,
         vehiculos: typeof vehiculos === "number" ? vehiculos : 0, obs: F.obs.value.trim() }).then(function () { toast("Orden " + orden + " guardada. " + mensajePase()); });
-      close();
+      D.cerrar();
     });
-    ov.appendChild(box); document.body.appendChild(ov); F.orden.focus();
+    D.abrir(F.orden);
   }
 
   /* ---------- reportes semanales de los puertos ---------- */
   function dialogoReportes() {
-    var ov = el("div", "dlg-ov"), box = el("div", "dlg dlg-narrow"), list = el("div", "rep-list"), fi = el("input"), target = "";
+    var D = dialogo("div", "dlg-narrow"), box = D.box, list = el("div", "rep-list"), fi = el("input"), target = "";
     fi.type = "file"; fi.accept = ".xls,.xlsx"; fi.hidden = true;
     box.appendChild(el("h2", null, "Reportes de puertos"));
     box.appendChild(el("p", "help", "Cargue el Excel de la semana en el puerto que corresponde. Solo se guardan los carros con destino ITALCOL VGR CUCUTA, y cada uno pasa a Descargues cuando su orden está registrada y tiene cupo; los demás esperan aquí."));
     box.appendChild(list); box.appendChild(fi);
     var row = el("div", "dlg-actions"), cerrar = el("button", "btn", "Cerrar"); cerrar.type = "button"; row.appendChild(cerrar); box.appendChild(row);
-    function close() { ov.remove(); }
-    cerrar.addEventListener("click", close);
-    ov.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+    cerrar.addEventListener("click", D.cerrar);
     function draw() {
       list.textContent = "";
       var reps = LST().reportes || {}, esta = Lg.yaEnDescargues(S.descargues), nuestras = new Set(LST().transportadoras);
@@ -1113,16 +1116,13 @@
         return saveListas({ reportes: reps }).then(function () { toast("Reporte de " + target + " cargado: " + r.filas.length + " carros para ITALCOL VGR CUCUTA" + (r.otros ? "; " + r.otros + " de otros destinos no se guardaron." : ".")); pasarReportes(); draw(); });
       }).catch(function (e) { toast((e && e.message) || "No se pudo leer el reporte."); });
     });
-    draw(); ov.appendChild(box); document.body.appendChild(ov); cerrar.focus();
+    draw(); D.abrir(cerrar);
   }
 
   /* ---------- exportar a Excel ---------- */
   function xd(iso) { var d = Lg.dateFromIso(iso); return d ? new Date(d.getTime() + 12 * 3600e3) : (iso || ""); }
-  async function exportXlsx() {
+  function exportXlsx() {
     if (!window.XLSX) { toast("No cargó la librería de Excel. Recargue la página."); return; }
-    var dl = null;
-    try { dl = window.claude && window.claude.use ? await window.claude.use("downloads") : null; } catch (e) { dl = null; }
-    if (!dl) dl = { save: function (o) { var u = URL.createObjectURL(new Blob([o.data], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })), a = document.createElement("a"); a.href = u; a.download = o.filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 4000); return Promise.resolve(); } };
     var d = derived(), book = XLSX.utils.book_new();
     function add(name, aoa, wch) {
       var ws = XLSX.utils.aoa_to_sheet(aoa, { cellDates: true });
@@ -1144,8 +1144,9 @@
     for (var i = 0; i < n; i++) lrows.push([L.transportadoras[i] || "", L.productos[i] || "", L.puertos[i] || ""]);
     add("LISTAS", lrows, [24, 16, 28]);
     var out = XLSX.write(book, { bookType: "xlsx", type: "array" });
-    try { await dl.save({ filename: "PROGRAMACION_GRANEL_" + todayIso() + ".xlsx", data: new Uint8Array(out) }); toast("Archivo listo."); }
-    catch (err) { toast(err && err.code === "declined" ? "Descarga cancelada." : "No se pudo guardar el archivo."); }
+    var u = URL.createObjectURL(new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })), a = el("a");
+    a.href = u; a.download = "PROGRAMACION_GRANEL_" + todayIso() + ".xlsx"; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(u); }, 4000); toast("Archivo listo.");
   }
 
   /* ---------- datos en vivo ---------- */
@@ -1166,7 +1167,7 @@
     buildNav();
     window.addEventListener("hashchange", route);
     var db = null;
-    try { db = window.claude && window.claude.use ? await window.claude.use("db") : (window.SBDB ? await window.SBDB.connect() : null); } catch (e) { db = null; }
+    try { db = await window.SBDB.connect(); } catch (e) { db = null; }
     if (!db) {
       setSync("off", "Sin conexión");
       banner("No se pudieron cargar los datos. Recargue la página o revise que su correo esté autorizado.", "warn");
@@ -1181,12 +1182,5 @@
     }, function () { setSync("off", "Sin conexión"); });
     setSync("live", "En vivo");
   }
-  /* conserva la semana y los filtros si se publica una versión nueva */
-  var hot = window.claude && window.claude.hot;
-  function start(d) {
-    if (d && d.week) { S.week = d.week; if (d.fq) S.fq = d.fq; if (d.dq) S.dq = d.dq; if (d.rs) S.rs = d.rs; }
-    if (hot && hot.snapshot) hot.snapshot(function () { return { week: S.week, fq: S.fq, dq: S.dq, rs: S.rs }; });
-    boot();
-  }
-  if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
+  boot();
 })();
