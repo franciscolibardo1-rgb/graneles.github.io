@@ -127,10 +127,12 @@
     return pr;
   }
   /* Pasa a Descargues los carros de los reportes de puerto cuya orden ya está registrada. */
-  var pasados = new Set();
+  var pasados = new Set(), ultimoPase = 0;
   function pasarReportes() {
+    ultimoPase = 0;
     if (S.ro || !S.db) return;
     var nuevos = Lg.descarguesPorPasar(LST().reportes, S.descargues, S.ordenes, LST().equivalencias);
+    ultimoPase = nuevos.length;
     if (!nuevos.length) return;
     var base = nextOrd(S.descargues);
     nuevos.forEach(function (d, i) {
@@ -951,10 +953,15 @@
       var orden = Lg.parseNum(F.orden.value);
       if (typeof orden !== "number") { toast("Escriba el número de orden."); F.orden.focus(); return; }
       var kilos = Lg.parseNum(F.kilos.value), vehiculos = Lg.parseNum(F.vehiculos.value);
+      var hayReportes = Object.keys(LST().reportes || {}).length > 0;
       create("ordenes", { orden: orden, puerto: F.puerto.value, producto: F.producto.value, motonave: F.motonave.value.trim().toUpperCase(), bl: F.bl.value.trim(),
         importacion: F.importacion.value.trim().toUpperCase(), transportadora: F.transportadora.value, kilos: typeof kilos === "number" ? kilos : 0,
-        vehiculos: typeof vehiculos === "number" ? vehiculos : 0, obs: F.obs.value.trim() });
-      close(); toast("Orden " + orden + " guardada.");
+        vehiculos: typeof vehiculos === "number" ? vehiculos : 0, obs: F.obs.value.trim() }).then(function () {
+        toast("Orden " + orden + " guardada. " + (ultimoPase ? (ultimoPase === 1 ? "Pasó 1 carro" : "Pasaron " + ultimoPase + " carros") + " de los reportes de puertos a Descargues."
+          : hayReportes ? "Aún no hay carros de esta orden en los reportes de puertos; pasarán cuando cargue el reporte que los traiga."
+          : "No hay reportes de puertos cargados: cárguelos en Descargues para que sus carros pasen."));
+      });
+      close();
     });
     ov.appendChild(box); document.body.appendChild(ov); F.orden.focus();
   }
