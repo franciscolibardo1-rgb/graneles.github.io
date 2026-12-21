@@ -89,7 +89,7 @@ Un carro que ya está en Descargues no se repite: se reconoce por placa + fecha 
 
 ### Conductores (panel)
 
-Lista de conductores por cédula, cargada desde cualquier Excel con la columna "C.C conductor" (las columnas se reconocen por su encabezado; las celdas con #REF! se ignoran). Si la cédula ya existe, se actualizan sus datos. En Descargues se escribe la cédula: el nombre se llena y nacimiento, tipo de sangre, placa, vencimientos, vehículo y celular se consultan del módulo. Vencimientos anteriores a hoy en rojo.
+Lista de conductores por cédula, cargada desde cualquier Excel con la columna "C.C conductor" (las columnas se reconocen por su encabezado; las celdas con #REF! se ignoran). Si la cédula ya existe, se actualizan sus datos. En Descargues se escribe la cédula: el nombre se llena y nacimiento, tipo de sangre, placa, vencimientos, vehículo y celular se consultan del módulo. Vencimientos anteriores a hoy en rojo. Al juntar varios Excel, los vencimientos (SOAT, tecnomecánica, licencia, ARL) conservan la fecha más lejana, para que un archivo viejo no los haga retroceder. En el Excel de noviembre, "Vto ARL" trae el texto de la planilla de seguridad social; se guarda solo la fecha HASTA.
 
 ### ESTADO DE ORDEN
 

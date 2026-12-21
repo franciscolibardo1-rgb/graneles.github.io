@@ -679,7 +679,7 @@
       var f = fi.files[0]; fi.value = ""; if (!f) return;
       f.arrayBuffer().then(function (buf) {
         var r = window.ExcelImport.parseConductores(window.XLSX, buf), obj = Object.assign({}, conductores()), nuevos = 0, act = 0;
-        r.conductores.forEach(function (c) { if (obj[c.cc]) act++; else nuevos++; obj[c.cc] = Object.assign({}, obj[c.cc] || {}, c); });
+        r.conductores.forEach(function (c) { if (obj[c.cc]) act++; else nuevos++; obj[c.cc] = window.ExcelImport.unirConductor(obj[c.cc], c); });
         return guardarConductores(obj).then(function () {
           toast(f.name + ": " + nuevos + (nuevos === 1 ? " conductor nuevo" : " conductores nuevos") + " y " + act + " actualizados" + (r.errores ? "; " + r.errores + " filas con error (#REF!) no se leyeron." : "."));
         });

@@ -147,14 +147,31 @@
     ["marca", /MARCA/], ["modelo", /MODELO/], ["color", /^COLOR$/], ["celular", /CELULAR/]
   ];
   var FECHAS_COND = { nacimiento: 1, soat: 1, tecno: 1, licencia: 1, arl: 1 };
+  /* Vencimientos: al juntar archivos se conserva la fecha más lejana (un documento renovado no "retrocede"). */
+  var VENCE = { soat: 1, tecno: 1, licencia: 1, arl: 1 };
+  function unirConductor(prev, nuevo) {
+    var d = Object.assign({}, prev || {});
+    Object.keys(nuevo).forEach(function (k) {
+      var v = nuevo[k]; if (v == null || v === "") return;
+      d[k] = VENCE[k] && /^\d{4}-/.test(d[k] || "") && /^\d{4}-/.test(v) && d[k] > v ? d[k] : v;
+    });
+    return d;
+  }
   function parseConductores(XLSX, buf) {
     var wb = XLSX.read(buf, { type: "array" }), out = {}, filas = 0, errores = 0;
     function u(v) { return String(v == null ? "" : v).replace(/\s+/g, " ").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
+    var MES = { ene: 1, jan: 1, feb: 2, mar: 3, abr: 4, apr: 4, may: 5, jun: 6, jul: 7, ago: 8, aug: 8, sep: 9, set: 9, oct: 10, nov: 11, dic: 12, dec: 12 };
     function fecha(x) {
       if (!x || x.t === "e") return "";
       if (x.t === "n") return x.v > 10000 && x.v < 80000 ? ymd(x.v) : String(x.v);
-      var m = /^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})/.exec(String(x.v).trim());
-      return m ? m[3] + "-" + pad(+m[2]) + "-" + pad(+m[1]) : String(x.v).trim();
+      var t = String(x.v).trim(), m = /^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})/.exec(t);
+      if (m) return m[3] + "-" + pad(+m[2]) + "-" + pad(+m[1]);
+      m = /^(\d{1,2})[\/-]([a-z]{3})\.?[\/-](\d{4})/i.exec(t);                       /* 15/nov./2026 */
+      if (m && MES[m[2].toLowerCase()]) return m[3] + "-" + pad(MES[m[2].toLowerCase()]) + "-" + pad(+m[1]);
+      /* Planilla de seguridad social: "... DESDE: Nov 1 2026 ... HASTA: Nov 30 2026 ...". Se guarda solo la fecha HASTA. */
+      m = /HASTA:?\s*([a-z]{3})\.?\s+(\d{1,2}),?\s+(\d{4})/i.exec(t);
+      if (m && MES[m[1].toLowerCase()]) return m[3] + "-" + pad(MES[m[1].toLowerCase()]) + "-" + pad(+m[2]);
+      return t.length > 20 ? "" : t;
     }
     wb.SheetNames.forEach(function (name) {
       var ws = wb.Sheets[name]; if (!ws || !ws["!ref"]) return;
@@ -180,7 +197,8 @@
             var k = f[0]; if (k === "cc" || col[k] == null) return;
             var x = cell(r, col[k]); if (k === "licencia" && (!x || x.v == null || x.v === "") && col.licencia2 != null) x = cell(r, col.licencia2);
             if (!x || x.t === "e" || x.v == null || String(x.v).trim() === "") return;
-            d[k] = FECHAS_COND[k] ? fecha(x) : (k === "celular" ? String(x.v).replace(/\.0+$/, "").trim() : String(x.v).trim());
+            var v = FECHAS_COND[k] ? fecha(x) : k === "celular" ? String(x.v).replace(/\.0+$/, "").trim() : k === "sangre" ? String(x.v).replace(/\s/g, "").toUpperCase() : String(x.v).trim();
+            if (v) d[k] = VENCE[k] && d[k] > v ? d[k] : v;
           });
         }
         break;
@@ -236,6 +254,6 @@
   }
   function pad3(n) { return String(n).padStart(3, "0"); }
 
-  var api = { parse: parse, plan: plan, normSal: normSal, parseReporte: parseReporte, parseConductores: parseConductores, cedula: cedula };
+  var api = { parse: parse, plan: plan, normSal: normSal, parseReporte: parseReporte, parseConductores: parseConductores, unirConductor: unirConductor, cedula: cedula };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.ExcelImport = api;
 })(typeof window !== "undefined" ? window : this);
