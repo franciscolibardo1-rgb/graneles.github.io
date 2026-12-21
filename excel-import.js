@@ -45,10 +45,20 @@
       var vals = []; for (var k = 1; k <= 12; k++) vals.push(O.c(r, k));
       if (vals.slice(0, 10).every(empty)) continue;
       var obs = vals.slice(9, 12).filter(function (x) { return !empty(x); }).map(function (x) { return String(clean(x.v)); }).join(" | ");
-      ordenes.push({ ord: ordenes.length + 1, orden: numOnly(vals[0]), puerto: clean(val(vals[1])) || "", producto: clean(val(vals[2])) || "",
+      ordenes.push({ fila: r, ord: ordenes.length + 1, orden: numOnly(vals[0]), puerto: clean(val(vals[1])) || "", producto: clean(val(vals[2])) || "",
         motonave: clean(val(vals[3])) || "", bl: empty(vals[4]) ? "" : String(clean(vals[4].v)), importacion: clean(val(vals[5])) || "",
         transportadora: clean(val(vals[6])) || "", kilos: numOnly(vals[7]) || 0, vehiculos: numOnly(vals[8]) || 0, obs: obs });
     }
+
+    /* En ESTADO DE ORDEN, "COMPLETA" escrito encima de la fórmula es un cierre a mano (fila r = ÓRDENES r - 3). */
+    if (wb.SheetNames.indexOf("ESTADO DE ORDEN") > -1) {
+      var E = sheet("ESTADO DE ORDEN");
+      ordenes.forEach(function (o) {
+        var x = E.c(o.fila + 3, 9);
+        if (x && !x.f && String(x.v).trim().toUpperCase() === "COMPLETA" && !/CERRAD/i.test(o.obs)) o.obs = (o.obs ? o.obs + " | " : "") + "CERRADA";
+      });
+    }
+    ordenes.forEach(function (o) { delete o.fila; });
 
     /* cargues */
     var C = sheet("PROGRAMACION DE CARGUES"), cargues = [], weeks = [];

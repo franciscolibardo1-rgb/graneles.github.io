@@ -6,7 +6,7 @@ Panel web para la programación de cargues y descargues de granel: órdenes, car
 
 - `index.html`, `style.css`, `logic.js`, `app.js`: el panel.
 - `sbdb.js` y `config.js`: conexión a Supabase (datos, tiempo real e inicio de sesión).
-- `claude-artifact/`: versión original que corre dentro de claude.ai.
+- `docs/NEGOCIO.md`: procesos y reglas del Excel que el panel reproduce. `docs/DECISIONES.md`: lo que depende del negocio.
 
 ## Seguridad
 
