@@ -76,7 +76,14 @@ Cada puerto manda un Excel semanal con los carros que despachó. En Descargues, 
 
 Solo se guardan los carros con destino **ITALCOL VGR CUCUTA**, en todos los puertos; los demás son de otros clientes. Un carro pasa a Descargues solo cuando hay una orden registrada con el mismo puerto, motonave, BL y transportadora (con las equivalencias de LISTAS) **y con cupo de vehículos**. Se revisa al cargar un reporte y cada vez que se crea o edita una orden. Los carros pasan por fecha de salida, se reconocen por placa + fecha de salida para no duplicarlos, y luego el RIP los asigna a su orden. Turno, fecha y hora de descargue se llenan en planta.
 
-Formatos reconocidos: RIVERPORT (Crystal Reports: Orden, Placa, Fecha, Peso, Artículo, Destino, Transportador, Motonave, BL). Los carros de transportadoras que no están en LISTAS ni en sus equivalencias no pasan hasta que se agregue la equivalencia.
+Formatos reconocidos:
+
+| Puerto | Columnas | Particularidades |
+|---|---|---|
+| RIVERPORT (Crystal Reports, .xls) | Orden, Placa, Fecha, Peso, Artículo, Destino, Transportador, Motonave, BL | Una columna corrida desde Destino; destino "ITALCOL VGR CUCUTA" |
+| COMPAS (Listado, guardado como .xlsx) | BL, Fecha, Placa, Neto, Transportador, Destino, Producto | Sin motonave: se toma de la orden con el mismo puerto, BL y transportadora. Transportador y producto con código delante. Destino "CUCUTA VGR ITALCOL". Lo que baja del sistema de COMPAS es la portada de una página web: hay que abrirlo en Excel y guardarlo como Libro de Excel (.xlsx) |
+
+Un carro que ya está en Descargues no se repite: se reconoce por placa + fecha de salida, o, si se registró a mano sin fecha de salida, por placa y fecha de descargue hasta 6 días después de la salida. Los carros de transportadoras que no están en LISTAS ni en sus equivalencias no pasan hasta que se agregue la equivalencia.
 
 ### ESTADO DE ORDEN
 

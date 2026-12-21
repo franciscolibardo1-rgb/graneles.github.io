@@ -181,19 +181,43 @@
   /* Carros de los reportes de puerto que pueden pasar a Descargues: los que tienen una orden registrada
      (puerto + motonave + BL + transportadora) con cupo de vehículos y aún no están en Descargues.
      Un carro se reconoce por placa + fecha de salida. Los demás esperan en el reporte. */
-  function descarguesPorPasar(reportes, descargues, ordenes, equivList) {
-    var eq = buildEquiv(equivList), cupo = new Map(), ya = new Set(), cand = [], out = [];
-    ordenes.forEach(function (o) { if (typeof o.orden === "number") { var k = ordKey(o); cupo.set(k, (cupo.get(k) || 0) + (Number(o.vehiculos) || 0)); } });
+  /* ¿El carro del reporte ya está en Descargues? Por placa + fecha de salida; si se registró a mano sin fecha de salida,
+     es el mismo carro cuando se descargó entre el día de salida y 6 días después (el viaje toma de 2 a 4 días). */
+  function yaEnDescargues(descargues) {
+    var ya = new Set(), sinSalida = new Map();
     descargues.forEach(function (d) {
-      ya.add(up(d.placa).trim() + "|" + String(d.salida || "").slice(0, 16));
-      var k = descKey(d, eq); if (d.placa && cupo.has(k)) cupo.set(k, cupo.get(k) - 1);
+      var pl = up(d.placa).trim();
+      if (d.salida) ya.add(pl + "|" + String(d.salida).slice(0, 16));
+      else if (d.fechaDescargue) { if (!sinSalida.has(pl)) sinSalida.set(pl, []); sinSalida.get(pl).push(String(d.fechaDescargue).slice(0, 10)); }
     });
+    return function (f) {
+      var pl = up(f.placa).trim(), dia = String(f.salida || "").slice(0, 10);
+      if (ya.has(pl + "|" + String(f.salida || "").slice(0, 16))) return true;
+      return !!dia && (sinSalida.get(pl) || []).some(function (x) { return x >= dia && x <= addDays(dia, 6); });
+    };
+  }
+  function descarguesPorPasar(reportes, descargues, ordenes, equivList) {
+    var eq = buildEquiv(equivList), cupo = new Map(), esta = yaEnDescargues(descargues), vistos = new Set(), cand = [], out = [];
+    ordenes.forEach(function (o) { if (typeof o.orden === "number") { var k = ordKey(o); cupo.set(k, (cupo.get(k) || 0) + (Number(o.vehiculos) || 0)); } });
+    descargues.forEach(function (d) { var k = descKey(d, eq); if (d.placa && cupo.has(k)) cupo.set(k, cupo.get(k) - 1); });
     Object.keys(reportes || {}).forEach(function (puerto) {
       ((reportes[puerto] || {}).filas || []).forEach(function (f) {
         var d = Object.assign({}, f, { puerto: puerto }), k = up(d.placa).trim() + "|" + String(d.salida || "").slice(0, 16);
-        if (!d.placa || ya.has(k)) return;
-        ya.add(k); cand.push(d);
+        if (!d.placa || vistos.has(k) || esta(d)) return;
+        vistos.add(k); cand.push(d);
       });
+    });
+    /* Reportes sin motonave (COMPAS): se toma de las órdenes con el mismo puerto, BL y transportadora, si es una sola. */
+    var motos = new Map();
+    ordenes.forEach(function (o) {
+      if (typeof o.orden !== "number") return;
+      var k = [normPuerto(o.puerto), up(o.bl).trim(), up(o.transportadora).trim()].join("|");
+      if (!motos.has(k)) motos.set(k, new Set()); motos.get(k).add(up(o.motonave).trim());
+    });
+    cand.forEach(function (d) {
+      if (d.motonave) return;
+      var m = motos.get([normPuerto(d.puerto), up(d.bl).trim(), normTransp(eq, d.transportadora)].join("|"));
+      if (m && m.size === 1) d.motonave = m.values().next().value;
     });
     cand.sort(function (a, b) { return toMs(a.salida) - toMs(b.salida); }).forEach(function (d) {
       var k = descKey(d, eq);
@@ -255,7 +279,7 @@
 
   var Logic = {
     DIAS: DIAS, computeRip: computeRip, estadoOrdenes: estadoOrdenes, monthWeeks: monthWeeks, resumenMatriz: resumenMatriz,
-    parseNum: parseNum, parseOrdenOcr: parseOrdenOcr, closest: closest, descarguesPorPasar: descarguesPorPasar, normTransp: function (list, s) { return normTransp(buildEquiv(list), s); }, dayName: dayName, ddmmyyyy: ddmmyyyy, ddmm: ddmm, addDays: addDays, mondayOf: mondayOf, isoWeek: isoWeek,
+    parseNum: parseNum, parseOrdenOcr: parseOrdenOcr, closest: closest, descarguesPorPasar: descarguesPorPasar, yaEnDescargues: yaEnDescargues, normTransp: function (list, s) { return normTransp(buildEquiv(list), s); }, dayName: dayName, ddmmyyyy: ddmmyyyy, ddmm: ddmm, addDays: addDays, mondayOf: mondayOf, isoWeek: isoWeek,
     isoFromDate: isoFromDate, dateFromIso: dateFromIso, daysInMonth: daysInMonth, toMs: toMs
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Logic; else root.Logic = Logic;

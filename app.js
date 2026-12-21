@@ -972,19 +972,18 @@
     ov.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
     function draw() {
       list.textContent = "";
-      var reps = LST().reportes || {}, ya = new Set(pasados), nuestras = new Set(LST().transportadoras);
-      S.descargues.forEach(function (d) { ya.add(String(d.placa || "").toUpperCase() + "|" + String(d.salida || "").slice(0, 16)); });
+      var reps = LST().reportes || {}, esta = Lg.yaEnDescargues(S.descargues), nuestras = new Set(LST().transportadoras);
       LST().puertos.forEach(function (pu) {
         var r = reps[pu], it = el("div", "rep"), txt = el("div"), b = el("button", "btn sm", r ? "Cargar otro Excel" : "Cargar Excel");
         txt.appendChild(el("b", null, pu));
         if (r) {
-          var esp = (r.filas || []).filter(function (f) { return !ya.has(f.placa + "|" + f.salida); });
+          var esp = (r.filas || []).filter(function (f) { return !pasados.has(f.placa + "|" + f.salida) && !esta(f); });
           txt.appendChild(el("span", null, r.archivo + " · " + r.fecha + " · " + r.filas.length + " carros · " + (r.filas.length - esp.length) + " en Descargues · " + esp.length + " esperando orden"));
           var g = {}, otros = 0;
           esp.forEach(function (f) {
             var t = Lg.normTransp(LST().equivalencias, f.transportadora);
             if (!nuestras.has(t)) { otros++; return; }
-            var k = String(f.motonave).split(":")[0] + " · BL " + f.bl + " · " + t; g[k] = (g[k] || 0) + 1;
+            var k = (f.motonave ? String(f.motonave).split(":")[0] + " · " : "") + "BL " + f.bl + " · " + t; g[k] = (g[k] || 0) + 1;
           });
           var ks = Object.keys(g), ul = el("ul");
           ks.forEach(function (k) { ul.appendChild(el("li", null, k + " (" + g[k] + (g[k] === 1 ? " carro)" : " carros)"))); });

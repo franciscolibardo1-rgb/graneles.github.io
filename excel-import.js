@@ -101,8 +101,13 @@
      RIVERPORT (Crystal Reports): Orden, Placa, Fecha, Peso, Artículo, Destino… con una columna corrida
      desde Destino, así que se lee por posición. */
   var FORMATOS = [
-    { nombre: "RIVERPORT", firma: ["ORDEN", "PLACA", "FECHA", "PESO"], col: { placa: 1, salida: 2, peso: 3, articulo: 4, destino: 6, transportadora: 7, motonave: 8, bl: 9 } }
+    { nombre: "RIVERPORT", firma: ["ORDEN", "PLACA", "FECHA", "PESO"], col: { placa: 1, salida: 2, peso: 3, articulo: 4, destino: 6, transportadora: 7, motonave: 8, bl: 9 } },
+    /* COMPAS (Listado): sin motonave; se toma de la orden. Transportador y producto traen un código delante ("8600787802 - IMPOCOMA S.A.S"). */
+    { nombre: "COMPAS", firma: ["BL", "FECHA", "PLACA", "NETO", "TRANSPORTADOR", "DESTINO", "PRODUCTO"], col: { bl: 0, salida: 1, placa: 2, peso: 3, transportadora: 4, destino: 5, articulo: 6 } }
   ];
+  function sinCodigo(v) { return typeof v === "string" ? v.replace(/^\s*\d+\s*-\s*/, "").trim() : v; }
+  /* "ITALCOL VGR CUCUTA" o "CUCUTA VGR ITALCOL": cada puerto lo escribe en otro orden. */
+  function esDestinoVgr(v) { var w = String(v == null ? "" : v).toUpperCase().split(/[^A-Z]+/); return ["ITALCOL", "VGR", "CUCUTA"].every(function (x) { return w.indexOf(x) > -1; }) && w.indexOf("NORALCO") < 0; }
   function parseReporte(XLSX, buf) {
     var ini = new TextDecoder().decode(new Uint8Array(buf).subarray(0, 4000));
     if (/Excel Workbook Frameset|fnBuildFrameset/i.test(ini))
@@ -120,10 +125,10 @@
           var g = function (k) { var v = r[F.col[k]]; return typeof v === "string" ? v.trim() : v; };
           var placa = g("placa"), sal = g("salida");
           if (!placa || typeof placa !== "string" || !/^[A-Z]{3}\s?\d{3}$/i.test(placa)) return;
-          if (u(g("destino")).replace(/\s+/g, " ") !== "ITALCOL VGR CUCUTA") { otros++; return; }
+          if (!esDestinoVgr(u(g("destino")))) { otros++; return; }
           var salida = typeof sal === "number" ? ymd(sal) + "T" + hm(sal - Math.floor(sal)) : normSal(String(sal || ""));
           filas.push({ placa: placa.toUpperCase().replace(/\s/g, ""), salida: salida, peso: typeof g("peso") === "number" ? g("peso") : (Number(String(g("peso") || "").replace(/[.,]/g, "")) || 0),
-            articulo: g("articulo") || "", transportadora: g("transportadora") || "", motonave: g("motonave") || "", bl: g("bl") == null ? "" : String(g("bl")) });
+            articulo: sinCodigo(g("articulo")) || "", transportadora: sinCodigo(g("transportadora")) || "", motonave: g("motonave") || "", bl: g("bl") == null ? "" : String(g("bl")) });
         });
         return { formato: F.nombre, filas: filas, otros: otros };
       }
@@ -132,9 +137,10 @@
   }
 
   function normSal(x) {
-    var m = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::\d{2})?\s*(a\. m\.|p\. m\.)?\s*$/.exec(x);
+    /* Los puertos escriben "p. m." con espacios especiales (no separables) o como "pm". */
+    var m = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::\d{2})?\s*(?:([ap])\.?\s*m\.?)?\s*$/i.exec(String(x).replace(/[\u00a0\u202f]/g, " "));
     if (!m) return x;
-    var hh = +m[4]; if (m[6] === "p. m." && hh < 12) hh += 12; if (m[6] === "a. m." && hh === 12) hh = 0;
+    var ap = (m[6] || "").toLowerCase(), hh = +m[4]; if (ap === "p" && hh < 12) hh += 12; if (ap === "a" && hh === 12) hh = 0;
     return m[3] + "-" + pad(+m[2]) + "-" + pad(+m[1]) + "T" + pad(hh) + ":" + m[5];
   }
 
