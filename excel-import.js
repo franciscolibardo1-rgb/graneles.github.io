@@ -92,7 +92,7 @@
         transportadora: clean(val(g(12))) || "", motonave: clean(val(g(13))) || "", bl: empty(g(14)) ? "" : String(clean(g(14).v)),
         remesa: str(g(15)), conductor: clean(val(g(18))) || "" });
     }
-    if (!ordenes.length && !desc.length && !cargues.length) throw new Error("No encontré datos en el Excel. Revisa que sea el archivo de programación de granel.");
+    if (!ordenes.length && !desc.length && !cargues.length) throw new Error("No encontré datos en el Excel. Revise que sea el archivo de programación de granel.");
     return { listas: listas, ordenes: ordenes, cargues: cargues, descargues: desc };
   }
 

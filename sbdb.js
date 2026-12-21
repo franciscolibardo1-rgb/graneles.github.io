@@ -132,7 +132,7 @@
     ov.innerHTML =
       '<form style="background:#fff;border-radius:12px;padding:28px;width:100%;max-width:360px;font-family:Barlow,system-ui,sans-serif;color:#1F3864">' +
       '<h1 style="margin:0 0 4px;font-family:\'Barlow Condensed\',sans-serif;font-size:26px">Programación de granel</h1>' +
-      '<p style="margin:0 0 18px;color:#555;font-size:14px">Ingresa con tu correo y contraseña.</p>' +
+      '<p style="margin:0 0 18px;color:#555;font-size:14px">Ingrese con su correo y contraseña.</p>' +
       '<label style="font-size:13px;font-weight:600">Correo</label>' +
       '<input id="lg-mail" type="email" required autocomplete="username" style="width:100%;box-sizing:border-box;margin:4px 0 12px;padding:10px;border:1px solid #9DC3E6;border-radius:8px;font-size:15px">' +
       '<label style="font-size:13px;font-weight:600">Contraseña</label>' +
@@ -210,7 +210,7 @@
               res = await sb.auth.signUp({ email: email, password: password, options: { emailRedirectTo: location.origin + location.pathname } });
               btn.disabled = false;
               if (res.error) { err.textContent = "No se pudo crear la cuenta: " + res.error.message; return; }
-              if (!res.data.session) { err.style.color = "#1F3864"; err.textContent = "Listo. Revisa tu correo y confirma la cuenta; luego entra aquí."; return; }
+              if (!res.data.session) { err.style.color = "#1F3864"; err.textContent = "Listo. Revise su correo, confirme la cuenta y luego entre aquí."; return; }
             } else {
               res = await sb.auth.signInWithPassword({ email: email, password: password });
               btn.disabled = false;

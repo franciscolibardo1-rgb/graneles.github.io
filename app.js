@@ -20,14 +20,14 @@
   var MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 
   var NAV = [
-    ["inicio", "Inicio", "Resumen y alertas"],
-    ["cargues", "Cargues", "Llene los cuadros de cada día de la semana"],
-    ["consulta", "Consulta", "Busque cargues por fecha, transportadora u orden"],
-    ["ordenes", "Órdenes", "Registre cada orden con su motonave y kilos"],
-    ["descargues", "Descargues", "Carros recibidos con su número de orden"],
-    ["estado", "Estado de orden", "Programado vs. descargado de cada orden"],
-    ["resumen", "Resumen del mes", "Vehículos por semana y transportadora"],
-    ["listas", "Listas", "Transportadoras, productos, puertos y peso"]
+    ["inicio", "Inicio"],
+    ["cargues", "Cargues"],
+    ["consulta", "Consulta"],
+    ["ordenes", "Órdenes"],
+    ["descargues", "Descargues"],
+    ["estado", "Estado de orden"],
+    ["resumen", "Resumen del mes"],
+    ["listas", "Listas"]
   ];
 
   var S = {
@@ -105,9 +105,9 @@
     var code = e && e.code;
     if (code === "invalid_argument" || code === "not_granted" || code === "revoked" || code === "42501") {
       S.ro = true;
-      banner("Estás en modo lectura. Para editar, pide que autoricen tu correo.", "warn");
+      banner("Está en modo lectura. Para editar, pida que autoricen su correo.", "warn");
     } else {
-      toast("No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.");
+      toast("No se pudo guardar. Revise su conexión e inténtelo de nuevo.");
     }
     refreshSync(); renderCurrent(true);
   }
@@ -249,7 +249,7 @@
     tbody.addEventListener("change", function (ev) {
       var x = cellOf(ev); if (!x || !x.d || x.c.type === "computed") return;
       var v = parse(x.c, x.node, x.d);
-      if (v === undefined) { toast("Escribe un número en " + x.c.label + "."); update(true); return; }
+      if (v === undefined) { toast("Escriba un número en " + x.c.label + "."); update(true); return; }
       if (v === x.d[x.c.key] || (v === "" && x.d[x.c.key] == null)) return;
       o.onEdit(x.id, x.c.key, v, x.d);
     });
@@ -347,16 +347,8 @@
       if (t[2]) d.appendChild(el("small", null, t[2]));
       tiles.appendChild(d); tileEls[t[0]] = b;
     });
-    var menuP = el("div", "panel"); menuP.appendChild(el("h2", null, "Menú"));
-    var menu = el("div", "menu"); menu.style.padding = "12px"; menuP.appendChild(menu);
-    NAV.slice(1).forEach(function (n) {
-      var b = el("button", "menu-card"); b.type = "button";
-      b.appendChild(el("h3", null, n[1])); b.appendChild(el("p", null, n[2])); b.appendChild(el("i", null, "Abrir ▸"));
-      b.addEventListener("click", function () { location.hash = n[0]; });
-      menu.appendChild(b);
-    });
     var al = el("div", "panel"); al.appendChild(el("h2", null, "Requiere atención")); var ul = el("ul", "alerts"); al.appendChild(ul);
-    root.appendChild(al); root.appendChild(menuP);
+    root.appendChild(al);
     return {
       update: function () {
         var d = derived(), est = d.est, t = todayIso(), pre = t.slice(0, 7);
@@ -375,6 +367,8 @@
         items.push([est.enProceso, "órdenes en proceso", "", "estado"]);
         items.push([est.pendientes, "órdenes pendientes, sin ningún carro recibido", est.pendientes ? "warn" : "ok", "estado"]);
         ul.textContent = "";
+        items = items.filter(function (it) { return it[0] > 0; });
+        if (!items.length) ul.appendChild(el("li", "none", "No hay nada pendiente: todas las órdenes y descargues cuadran."));
         items.forEach(function (it) {
           var li = el("li"); li.appendChild(el("span", "n " + it[2], fmtN(it[0]))); li.appendChild(el("span", "t", it[1]));
           var b = el("button", "btn sm", "Ver"); b.type = "button";
@@ -388,7 +382,7 @@
   views.cargues = function (root) {
     root.appendChild(head("Cargues", "Escriba en los cuadros de cada día. Los kilos se calculan solos (vehículos × kilos por vehículo); si no son carros completos, escriba encima los kilos reales.").el);
     var bar = el("div", "weekbar"), left = el("div", "tools"), lbl = el("div", "lbl");
-    var prev = el("button", "btn", "◂ Semana anterior"), next = el("button", "btn", "Semana siguiente ▸"), hoy = el("button", "btn", "Esta semana");
+    var prev = el("button", "btn", "Semana anterior"), next = el("button", "btn", "Semana siguiente"), hoy = el("button", "btn", "Esta semana");
     [prev, next, hoy].forEach(function (b) { b.type = "button"; });
     var wf = el("label", "field", "Lunes de la semana"), wi = el("input"); wi.type = "date"; wf.appendChild(wi);
     left.appendChild(prev); left.appendChild(wf); left.appendChild(next); left.appendChild(hoy);
@@ -616,9 +610,9 @@
       { label: "Producto", get: function (r) { return r.producto; } },
       { label: "Motonave", get: function (r) { return r.motonave; } },
       { label: "Transportadora", get: function (r) { return r.transportadora; } },
-      { label: "Carros pedidos", align: "r", get: function (r) { return fmtN(r.pedidos); } },
-      { label: "Carros que llegaron", align: "r", get: function (r) { return fmtN(r.llegaron); } },
-      { label: "Kilos que llegaron", align: "r", get: function (r) { return fmtN(r.kilos); } },
+      { label: "Pedidos", align: "r", get: function (r) { return fmtN(r.pedidos); } },
+      { label: "Llegaron", align: "r", get: function (r) { return fmtN(r.llegaron); } },
+      { label: "Kilos recibidos", align: "r", get: function (r) { return fmtN(r.kilos); } },
       { label: "Faltan", align: "r", get: function (r) { return fmtN(r.faltan); } },
       { label: "Avance", get: function (r) {
           var w = el("div", "bar-wrap"), b = el("div", "bar"), i = el("i"), pc = r.pedidos ? Math.min(100, Math.round(r.llegaron / r.pedidos * 100)) : 0;
@@ -684,7 +678,7 @@
     kp.appendChild(kf.el); root.appendChild(kp);
     kf.input.addEventListener("input", function () {}); /* guarda al salir del campo */
     kf.input.addEventListener("change", function () {
-      var n = Lg.parseNum(kf.input.value); if (typeof n !== "number" || n <= 0) { toast("Escribe un número mayor que cero."); return; }
+      var n = Lg.parseNum(kf.input.value); if (typeof n !== "number" || n <= 0) { toast("Escriba un número mayor que cero."); return; }
       saveListas({ kilosPorVehiculo: n });
     });
     var wrap = el("div", "lists"); root.appendChild(wrap);
@@ -778,20 +772,21 @@
     NAV.forEach(function (n) {
       var a = el("a", null, n[1]); a.href = "#" + n[0]; a.dataset.v = n[0]; nav.appendChild(a);
     });
-    var ex = el("a", null, "Descargar Excel"); ex.href = "#"; ex.style.marginTop = "10px"; ex.style.border = "1px solid rgba(255,255,255,.3)";
-    ex.addEventListener("click", function (e) { e.preventDefault(); exportXlsx(); }); nav.appendChild(ex);
+    var acts = el("div", "acts"); nav.after(acts);
+    var ex = el("a", null, "Descargar Excel"); ex.href = "#";
+    ex.addEventListener("click", function (e) { e.preventDefault(); exportXlsx(); }); acts.appendChild(ex);
     if (window.SBDB && !(window.claude && window.claude.use)) {
-      var im = el("a", null, "Agregar Excel"); im.href = "#"; im.style.border = "1px solid rgba(255,255,255,.3)"; im.style.marginTop = "6px";
+      var im = el("a", null, "Agregar Excel"); im.href = "#";
       var fi = document.createElement("input"); fi.type = "file"; fi.accept = ".xlsx,.xlsm,.xls"; fi.hidden = true;
-      im.addEventListener("click", function (e) { e.preventDefault(); if (S.ro) { toast("Estás en modo lectura."); return; } fi.click(); });
+      im.addEventListener("click", function (e) { e.preventDefault(); if (S.ro) { toast("Está en modo lectura."); return; } fi.click(); });
       fi.addEventListener("change", function () { var f = fi.files[0]; fi.value = ""; if (f) agregarExcel(f); });
-      nav.appendChild(im); document.body.appendChild(fi);
-      var so = el("a", null, "Cerrar sesión"); so.href = "#"; so.style.border = "1px solid rgba(255,255,255,.3)"; so.style.marginTop = "6px"; so.addEventListener("click", function (e) { e.preventDefault(); window.SBDB.signOut(); }); nav.appendChild(so); }
+      acts.appendChild(im); document.body.appendChild(fi);
+      var so = el("a", null, "Cerrar sesión"); so.href = "#"; so.addEventListener("click", function (e) { e.preventDefault(); window.SBDB.signOut(); }); acts.appendChild(so); }
   }
 
   /* ---------- agregar un Excel nuevo (reemplaza todo y mantiene las órdenes que siguen abiertas) ---------- */
   function agregarExcel(file) {
-    if (!window.XLSX || !window.ExcelImport) { toast("No cargó la librería de Excel. Recarga la página."); return; }
+    if (!window.XLSX || !window.ExcelImport) { toast("No cargó la librería de Excel. Recargue la página."); return; }
     toast("Leyendo " + file.name + "…");
     file.arrayBuffer().then(function (buf) {
       var parsed = window.ExcelImport.parse(window.XLSX, buf);
@@ -828,7 +823,7 @@
         try { await exportXlsx(); } catch (e) {}
         var n = await window.SBDB.replaceAll(plan.result);
         ov.remove(); S.ver++; schedule(); toast("Listo: se cargaron " + n + " registros.");
-      } catch (e) { ov.remove(); toast("No se pudo cargar el Excel. Se descargó una copia de lo anterior; revisa tu conexión e inténtalo de nuevo."); }
+      } catch (e) { ov.remove(); toast("No se pudo cargar el Excel. Se descargó una copia de lo anterior; revise su conexión e inténtelo de nuevo."); }
     });
     box.appendChild(row); ov.appendChild(box); document.body.appendChild(ov);
   }
@@ -836,7 +831,7 @@
   /* ---------- exportar a Excel ---------- */
   function xd(iso) { var d = Lg.dateFromIso(iso); return d ? new Date(d.getTime() + 12 * 3600e3) : (iso || ""); }
   async function exportXlsx() {
-    if (!window.XLSX) { toast("No cargó la librería de Excel. Recarga la página."); return; }
+    if (!window.XLSX) { toast("No cargó la librería de Excel. Recargue la página."); return; }
     var dl = null;
     try { dl = window.claude && window.claude.use ? await window.claude.use("downloads") : null; } catch (e) { dl = null; }
     if (!dl) dl = { save: function (o) { var u = URL.createObjectURL(new Blob([o.data], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })), a = document.createElement("a"); a.href = u; a.download = o.filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 4000); return Promise.resolve(); } };
@@ -870,7 +865,7 @@
     S.db.collection(name).onSnapshot(function (snap) {
       S[name] = snap.docs.map(function (d) { var x = d.data(); x.id = d.id; return x; }).sort(function (a, b) { return (a.ord || 0) - (b.ord || 0); });
       S.loaded[name] = true; S.pend[name] = !!snap.metadata.hasPendingWrites; S.ver++; checkReady(); schedule();
-    }, function () { setSync("off", "Sin conexión"); banner("No se pudo leer " + name + ". Recarga la página.", "bad"); });
+    }, function () { setSync("off", "Sin conexión"); banner("No se pudo leer " + name + ". Recargue la página.", "bad"); });
   }
   var ready = false, readyTimer;
   function checkReady() {
@@ -886,12 +881,12 @@
     try { db = window.claude && window.claude.use ? await window.claude.use("db") : (window.SBDB ? await window.SBDB.connect() : null); } catch (e) { db = null; }
     if (!db) {
       setSync("off", "Sin conexión");
-      banner("No se pudieron cargar los datos. Recarga la página o revisa que tu correo esté autorizado.", "warn");
+      banner("No se pudieron cargar los datos. Recargue la página o revise que su correo esté autorizado.", "warn");
       return;
     }
     S.db = db;
     banner("Cargando datos compartidos…");
-    readyTimer = setTimeout(function () { if (!ready) banner("Aún no se alcanzan los datos compartidos. Revisa tu conexión; seguirá intentando.", "warn"); }, 10000);
+    readyTimer = setTimeout(function () { if (!ready) banner("Aún no se alcanzan los datos compartidos. Revise su conexión; el panel seguirá intentando.", "warn"); }, 10000);
     listen("ordenes"); listen("cargues"); listen("descargues");
     db.doc("config/listas").onSnapshot(function (snap) {
       S.listas = snap.exists ? snap.data() : null; S.loaded.listas = true; S.pend.listas = !!snap.metadata.hasPendingWrites; S.ver++; checkReady(); schedule();
