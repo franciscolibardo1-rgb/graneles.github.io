@@ -5,18 +5,18 @@
   --navy:#1f3864;--blue:#2e75b6;--sky:#ddebf7;--mid:#9dc3e6;
   --bg:#f4f8fc;--surface:#fff;--ink:#1b2433;--muted:#5b6b7f;--line:#d5e0ec;--head:#eaf2fa;
   --bad:#b3261e;--bad-soft:#fde8e5;--warn:#9a5b00;--warn-soft:#fff3d6;--good:#1b7a43;--good-soft:#e1f3e8;--info-soft:#e3effa;
-  --side:#1f3864;--side-ink:#dce8f6;--focus:#2e75b6;
+  --side:#1f3864;--side-ink:#dce8f6;--focus:#2e75b6;--on-blue:#fff;
   --display:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;--body:"Barlow",system-ui,-apple-system,"Segoe UI",sans-serif;
   color-scheme:light;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   --bg:#0d1522;--surface:#142033;--ink:#e6edf7;--muted:#93a4bb;--line:#26364d;--head:#192a42;
   --bad:#ff8f86;--bad-soft:#3a1d1f;--warn:#f0b957;--warn-soft:#3a2f14;--good:#5fd18b;--good-soft:#14301f;--info-soft:#17304d;
-  --side:#0f2243;--side-ink:#c9d9ee;--focus:#6fb3ef;--blue:#5aa2e0;--sky:#1b2d47;--mid:#3b5f87;color-scheme:dark}}
+  --side:#0f2243;--side-ink:#c9d9ee;--focus:#6fb3ef;--blue:#5aa2e0;--sky:#1b2d47;--mid:#3b5f87;--on-blue:#0d1522;color-scheme:dark}}
 :root[data-theme="dark"]{
   --bg:#0d1522;--surface:#142033;--ink:#e6edf7;--muted:#93a4bb;--line:#26364d;--head:#192a42;
   --bad:#ff8f86;--bad-soft:#3a1d1f;--warn:#f0b957;--warn-soft:#3a2f14;--good:#5fd18b;--good-soft:#14301f;--info-soft:#17304d;
-  --side:#0f2243;--side-ink:#c9d9ee;--focus:#6fb3ef;--blue:#5aa2e0;--sky:#1b2d47;--mid:#3b5f87;color-scheme:dark}
+  --side:#0f2243;--side-ink:#c9d9ee;--focus:#6fb3ef;--blue:#5aa2e0;--sky:#1b2d47;--mid:#3b5f87;--on-blue:#0d1522;color-scheme:dark}
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.45 var(--body)}
@@ -67,7 +67,7 @@ button,input,select{font:inherit;color:inherit}
 /* controles */
 .btn{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 14px;border-radius:6px;border:1px solid var(--line);background:var(--surface);font-weight:500;cursor:pointer;white-space:nowrap}
 .btn:hover{border-color:var(--blue)}
-.btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn.primary{background:var(--blue);border-color:var(--blue);color:var(--on-blue)}
 .btn.primary:hover{filter:brightness(1.08)}
 .btn.sm{min-height:30px;padding:0 10px;font-size:14px}
 .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -167,3 +167,21 @@ tr.total td{font-weight:700;background:var(--sky)!important;border-top:2px solid
 /* aviso flotante */
 #toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:20;background:var(--navy);color:#fff;border-radius:8px;padding:10px 16px;display:flex;gap:14px;align-items:center;box-shadow:0 6px 20px rgba(0,0,0,.25);max-width:92vw}
 #toast button{background:none;border:0;color:var(--mid);font-weight:600;text-decoration:underline;cursor:pointer}
+
+/* acceso */
+#login{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:16px;background:var(--side)}
+#login form{width:100%;max-width:380px;display:flex;flex-direction:column;background:var(--surface);color:var(--ink);border-radius:12px;padding:28px 28px 22px;box-shadow:0 12px 32px rgba(0,0,0,.28)}
+#login h1{font-size:30px;line-height:1.05;color:var(--navy)}
+#login .sub{margin:4px 0 22px;color:var(--muted);font-size:14px}
+#login label{font-size:14px;font-weight:600;margin-bottom:4px}
+#login input{min-height:42px;margin-bottom:14px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-size:15px}
+#login input:focus-visible{outline:2px solid var(--focus);outline-offset:1px;border-color:var(--focus)}
+#lg-err{min-height:20px;margin:-4px 0 10px;font-size:14px;color:var(--bad)}
+#lg-err.ok{color:var(--good)}
+#lg-btn{min-height:44px;border:0;border-radius:8px;background:var(--blue);color:var(--on-blue);font-weight:600;cursor:pointer}
+#lg-btn:hover{filter:brightness(1.08)}
+#lg-btn:disabled{opacity:.6;cursor:wait}
+#lg-btn:focus-visible,#lg-mode:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+#lg-mode{margin-top:14px;align-self:center;font-size:14px;color:var(--blue)}
+:root[data-theme="dark"] #login h1{color:#cfe2f8}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) #login h1{color:#cfe2f8}}

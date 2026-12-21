@@ -128,18 +128,14 @@
   function loginUi() {
     var ov = document.createElement("div");
     ov.id = "login";
-    ov.style.cssText = "position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:#1F3864;padding:16px";
     ov.innerHTML =
-      '<form style="background:#fff;border-radius:12px;padding:28px;width:100%;max-width:360px;font-family:Barlow,system-ui,sans-serif;color:#1F3864">' +
-      '<h1 style="margin:0 0 4px;font-family:\'Barlow Condensed\',sans-serif;font-size:26px">Programación de granel</h1>' +
-      '<p style="margin:0 0 18px;color:#555;font-size:14px">Ingrese con su correo y contraseña.</p>' +
-      '<label style="font-size:13px;font-weight:600">Correo</label>' +
-      '<input id="lg-mail" type="email" required autocomplete="username" style="width:100%;box-sizing:border-box;margin:4px 0 12px;padding:10px;border:1px solid #9DC3E6;border-radius:8px;font-size:15px">' +
-      '<label style="font-size:13px;font-weight:600">Contraseña</label>' +
-      '<input id="lg-pass" type="password" required autocomplete="current-password" style="width:100%;box-sizing:border-box;margin:4px 0 12px;padding:10px;border:1px solid #9DC3E6;border-radius:8px;font-size:15px">' +
-      '<div id="lg-err" style="color:#b00020;font-size:13px;min-height:18px;margin-bottom:8px"></div>' +
-      '<button id="lg-btn" type="submit" style="width:100%;padding:11px;border:0;border-radius:8px;background:#2E75B6;color:#fff;font-size:15px;font-weight:600;cursor:pointer">Entrar</button>' +
-      '<a id="lg-mode" href="#" style="display:block;text-align:center;margin-top:12px;font-size:13px;color:#2E75B6">Crear cuenta (solo correos autorizados)</a>' +
+      '<form>' +
+      '<h1>Programación de granel</h1><p class="sub">VGR Italcol del Norte</p>' +
+      '<label for="lg-mail">Correo</label><input id="lg-mail" type="email" required autocomplete="username">' +
+      '<label for="lg-pass">Contraseña</label><input id="lg-pass" type="password" required autocomplete="current-password">' +
+      '<div id="lg-err" role="alert"></div>' +
+      '<button id="lg-btn" type="submit">Entrar</button>' +
+      '<a id="lg-mode" href="#">Crear cuenta (solo correos autorizados)</a>' +
       '</form>';
     document.body.appendChild(ov);
     return ov;
@@ -203,14 +199,14 @@
             ov.querySelector("#lg-pass").autocomplete = signup ? "new-password" : "current-password";
           });
           f.addEventListener("submit", async function (e) {
-            e.preventDefault(); err.style.color = "#b00020"; err.textContent = ""; btn.disabled = true;
+            e.preventDefault(); err.className = ""; err.textContent = ""; btn.disabled = true;
             var email = ov.querySelector("#lg-mail").value.trim(), password = ov.querySelector("#lg-pass").value, res;
             if (signup) {
               if (password.length < 8) { err.textContent = "La contraseña debe tener al menos 8 caracteres."; btn.disabled = false; return; }
               res = await sb.auth.signUp({ email: email, password: password, options: { emailRedirectTo: location.origin + location.pathname } });
               btn.disabled = false;
               if (res.error) { err.textContent = "No se pudo crear la cuenta: " + res.error.message; return; }
-              if (!res.data.session) { err.style.color = "#1F3864"; err.textContent = "Listo. Revise su correo, confirme la cuenta y luego entre aquí."; return; }
+              if (!res.data.session) { err.className = "ok"; err.textContent = "Listo. Revise su correo, confirme la cuenta y luego entre aquí."; return; }
             } else {
               res = await sb.auth.signInWithPassword({ email: email, password: password });
               btn.disabled = false;
