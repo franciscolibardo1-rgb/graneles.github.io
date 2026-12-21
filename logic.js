@@ -174,9 +174,43 @@
     return t;
   }
 
+
+  /* Lee el texto de una "Orden de entrega bodega externa" (captura del correo, pasada por OCR)
+     y devuelve los campos de la orden con los nombres de LISTAS. Lo que no encuentra queda vacío. */
+  function parseOrdenOcr(text, listas) {
+    listas = listas || {};
+    var t = String(text || "").replace(/\r/g, ""), T = up(t);
+    function digits(x) { return String(x).replace(/[Oo]/g, "0").replace(/[Il|]/g, "1"); }
+    function first(list, hay) {
+      var best = null, pos = Infinity;
+      (list || []).forEach(function (n) {
+        var w = up(n).split(/[\s-]+/)[0], i = w ? hay.indexOf(w) : -1;
+        if (i > -1 && i < pos) { pos = i; best = n; }
+      });
+      return best || "";
+    }
+    var out = { orden: null, puerto: "", producto: "", motonave: "", bl: "", importacion: "", transportadora: "", kilos: 0 };
+    var m = /RIP\W{0,2}([0-9OIl]{4,})/i.exec(t);
+    if (m) out.orden = Number(digits(m[1])) || null;
+    /* Notas: "COVOLCO : M/N NM SAKURA : BL25 : VGRG000253" */
+    m = /([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ .&]*?)\s*:\s*M\s*\/?\s*N\.?\s*([^:\n]+?)\s*:\s*BL\s*([^:\s]+)/i.exec(t);
+    var tr = "";
+    if (m) { tr = m[1].trim(); out.motonave = up(m[2]).trim(); out.bl = digits(m[3]).trim(); }
+    m = /VGRG\s*([0-9OIl]{4,})/i.exec(t);
+    if (m) out.importacion = "VGRG" + digits(m[1]);
+    var eq = buildEquiv(listas.equivalencias);
+    if (tr) { var n = normTransp(eq, tr); out.transportadora = first(listas.transportadoras, n) || n; }
+    var sen = /SE[ÑN]ORES\W*([^\n]*)/i.exec(t);
+    out.puerto = first(listas.puertos, sen ? up(sen[1]) : T) || first(listas.puertos, T);
+    out.producto = first(listas.productos, T.replace(/.*NOTAS[\s\S]*/, ""));
+    var nums = t.match(/\b\d{1,3}(?:\.\d{3})+\b/g) || [];
+    if (nums.length) out.kilos = Math.max.apply(null, nums.map(function (x) { return Number(x.replace(/\./g, "")); }));
+    return out;
+  }
+
   var Logic = {
     DIAS: DIAS, computeRip: computeRip, estadoOrdenes: estadoOrdenes, monthWeeks: monthWeeks, resumenMatriz: resumenMatriz,
-    parseNum: parseNum, dayName: dayName, ddmmyyyy: ddmmyyyy, ddmm: ddmm, addDays: addDays, mondayOf: mondayOf, isoWeek: isoWeek,
+    parseNum: parseNum, parseOrdenOcr: parseOrdenOcr, dayName: dayName, ddmmyyyy: ddmmyyyy, ddmm: ddmm, addDays: addDays, mondayOf: mondayOf, isoWeek: isoWeek,
     isoFromDate: isoFromDate, dateFromIso: dateFromIso, daysInMonth: daysInMonth, toMs: toMs
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Logic; else root.Logic = Logic;

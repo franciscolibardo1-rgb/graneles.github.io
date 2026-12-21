@@ -185,3 +185,20 @@ tr.total td{font-weight:700;background:var(--sky)!important;border-top:2px solid
 #lg-mode{margin-top:14px;align-self:center;font-size:14px;color:var(--blue)}
 :root[data-theme="dark"] #login h1{color:#cfe2f8}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) #login h1{color:#cfe2f8}}
+
+/* nueva orden desde imagen */
+.dlg-ov{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(10,20,38,.6)}
+.dlg{width:100%;max-width:960px;max-height:92vh;overflow:auto;background:var(--surface);color:var(--ink);border-radius:12px;padding:20px 22px;box-shadow:0 12px 32px rgba(0,0,0,.3)}
+.dlg h2{font-size:26px;color:var(--navy)}
+:root[data-theme="dark"] .dlg h2{color:#cfe2f8}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .dlg h2{color:#cfe2f8}}
+.dlg .help{padding:4px 0 12px}
+.dlg-body{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px;align-items:start}
+.dlg-body img{width:100%;border:1px solid var(--line);border-radius:8px;background:#fff}
+.dlg-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}
+.dlg-grid .field:last-child{grid-column:1/-1}
+.field.miss input,.field.miss select{border-color:var(--bad);background:var(--bad-soft)}
+.dlg-warn{margin:12px 0 0;color:var(--warn);font-weight:500}
+.dlg-warn:empty{display:none}
+.dlg-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
+@media (max-width:760px){.dlg-body{grid-template-columns:1fr}.dlg-grid{grid-template-columns:1fr}}

@@ -32,6 +32,19 @@ Una fila por orden: número, puerto, producto, motonave, BL, importación (códi
 - Una orden con "ANUL" en observaciones queda ANULADA; con "CERRADA", queda cerrada a mano.
 - Las columnas J y K se usan a mano como "llegaron" y "faltan" (J + K = vehículos pedidos), y L como comentario. El encabezado solo dice OBSERVACIONES.
 
+### Orden desde imagen (panel)
+
+Las órdenes llegan al correo como captura de la "Orden de entrega bodega externa". En Órdenes, **Leer orden desde imagen** (o pegar la captura con Ctrl + V) lee la imagen en el navegador y llena un formulario que se revisa antes de guardar:
+
+| Campo | De dónde sale en la captura |
+|---|---|
+| Orden | Documento: `501-RIP-00003216` → 3216 |
+| Puerto | Señores (COMPAS, RIVERPORT…) → nombre de LISTAS |
+| Producto | Descripción → producto de LISTAS (TORTA DE SOYA AMERICANA → TORTA) |
+| Transportadora, motonave, BL, importación | Notas: `COVOLCO : M/N NM SAKURA : BL25 : VGRG000253` |
+| Kilos | Total de la tabla |
+| Vehículos | Kilos ÷ 35.000, redondeado hacia arriba |
+
 ### PROGRAMACION DE CARGUES
 
 Bloques semanales. En cada bloque se escribe el lunes (columna E) y hay un cuadro por día de lunes a sábado con: vehículos, kilos (= vehículos × 35.000), transportadora, producto, orden, lote (`BL-MOTONAVE-n`), puerto y cumplimiento (texto libre: "cumple", "falta 2", "no cumple"). El archivo de diciembre trae 10 bloques, del 23/11/2026 al 25/01/2027.

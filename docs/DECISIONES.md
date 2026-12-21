@@ -6,6 +6,10 @@ Puntos que dependen del negocio. No se resuelven en código hasta que alguien co
 
 **Decisión:** una orden se puede cerrar a mano aunque falten carros. En el panel se escribe CERRADA en las observaciones de la orden y queda en estado CERRADA, que cuenta como completa y no se arrastra al mes siguiente. Al importar el Excel, las filas de ESTADO DE ORDEN con "COMPLETA" escrito encima de la fórmula entran como CERRADA (en diciembre: 3119, 3155, 3157, 3159, 3162 y 3203).
 
+## 1b. Lectura de órdenes desde imagen (decidido el 21/12/2026)
+
+**Decisión:** la captura de la orden se lee en el navegador con un lector de texto (Tesseract), sin enviarla a servicios externos ni pagar por uso. La imagen no sale del equipo; la primera vez el navegador descarga el lector en español desde el CDN de las librerías. La orden siempre se revisa antes de guardarla.
+
 ## 2. Orden 3159 repetida
 
 La orden 3159 aparece en tres filas con motonaves y BL distintos (LOWLANDS HOPE BL 23, LOWLANDS HOPE BL 18, NM SAKURA BL 13), todas SALDOS de OKENDO. **Decidir:** ¿un número de orden puede cubrir varias motonaves o BL?

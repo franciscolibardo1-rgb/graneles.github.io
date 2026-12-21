@@ -490,8 +490,12 @@
   views.ordenes = function (root) {
     root.appendChild(head("Órdenes", "Registre cada orden con su motonave y kilos. Con estos datos se asignan solos los descargues.").el);
     var tools = el("div", "tools"), search = el("input", "search"), add = el("button", "btn primary", "+ Orden"), cnt = el("span");
+    var img = el("button", "btn", "Leer orden desde imagen"), fi = el("input");
     search.type = "search"; search.placeholder = "Buscar orden, motonave, transportadora…"; search.setAttribute("aria-label", "Buscar en órdenes"); add.type = "button";
-    tools.appendChild(search); tools.appendChild(add); tools.appendChild(el("span", "grow")); tools.appendChild(cnt); root.appendChild(tools);
+    img.type = "button"; img.title = "También puede pegar la captura con Ctrl + V"; fi.type = "file"; fi.accept = "image/*"; fi.hidden = true;
+    img.addEventListener("click", function () { fi.click(); });
+    fi.addEventListener("change", function () { var f = fi.files[0]; fi.value = ""; if (f) leerOrden(f); });
+    tools.appendChild(search); tools.appendChild(add); tools.appendChild(img); tools.appendChild(fi); tools.appendChild(el("span", "grow")); tools.appendChild(cnt); root.appendChild(tools);
     search.addEventListener("input", function () { S.oq = search.value; grid.resetPage(); renderCurrent(); });
     add.addEventListener("click", function () {
       create("ordenes", { orden: null, puerto: "", producto: "", motonave: "", bl: "", importacion: "", transportadora: "", kilos: 0, vehiculos: 0, obs: "" });
@@ -826,6 +830,96 @@
       } catch (e) { ov.remove(); toast("No se pudo cargar el Excel. Se descargó una copia de lo anterior; revise su conexión e inténtelo de nuevo."); }
     });
     box.appendChild(row); ov.appendChild(box); document.body.appendChild(ov);
+  }
+
+  /* ---------- leer una orden desde la captura del correo (OCR en el navegador, la imagen no sale del equipo) ---------- */
+  var ocrWorker = null;
+  function cargarOcr() {
+    if (ocrWorker) return ocrWorker;
+    ocrWorker = new Promise(function (ok, bad) {
+      var sc = document.createElement("script");
+      sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+      sc.onload = function () {
+        window.Tesseract.createWorker("spa", 1, { langPath: "https://cdn.jsdelivr.net/npm/@tesseract.js-data/spa@1.0.0/4.0.0_best_int" })
+          .then(function (w) { return w.setParameters({ tessedit_pageseg_mode: "11" }).then(function () { return w; }); }).then(ok, bad);
+      };
+      sc.onerror = bad; document.head.appendChild(sc);
+    });
+    ocrWorker.catch(function () { ocrWorker = null; });
+    return ocrWorker;
+  }
+  /* Al doble de tamaño, en grises y sin las líneas de la tabla: así el OCR sí lee los kilos y el número de orden. */
+  function prepararImagen(url) {
+    return new Promise(function (ok, bad) {
+      var im = new Image(); im.onerror = bad;
+      im.onload = function () {
+        var c = document.createElement("canvas"), W = c.width = im.width * 2, H = c.height = im.height * 2, x = c.getContext("2d");
+        x.imageSmoothingQuality = "high"; x.drawImage(im, 0, 0, W, H);
+        var d = x.getImageData(0, 0, W, H), p = d.data, L = 60, i, y, k, r, xx;
+        for (i = 0; i < p.length; i += 4) p[i] = p[i + 1] = p[i + 2] = .299 * p[i] + .587 * p[i + 1] + .114 * p[i + 2];
+        function dark(j) { return p[j * 4] < 140; }
+        var wipe = [];
+        for (y = 0; y < H; y++) for (r = 0, xx = 0; xx <= W; xx++) { if (xx < W && dark(y * W + xx)) r++; else { if (r > L) for (k = xx - r; k < xx; k++) wipe.push(y * W + k); r = 0; } }
+        for (xx = 0; xx < W; xx++) for (r = 0, y = 0; y <= H; y++) { if (y < H && dark(y * W + xx)) r++; else { if (r > L) for (k = y - r; k < y; k++) wipe.push(k * W + xx); r = 0; } }
+        wipe.forEach(function (j) { p[j * 4] = p[j * 4 + 1] = p[j * 4 + 2] = 255; });
+        x.putImageData(d, 0, 0); ok(c);
+      };
+      im.src = url;
+    });
+  }
+  function leerOrden(file) {
+    if (S.ro) { toast("Está en modo lectura."); return; }
+    var url = URL.createObjectURL(file);
+    toast("Leyendo la imagen… la primera vez tarda un poco más.");
+    Promise.all([cargarOcr(), prepararImagen(url)]).then(function (r) { return r[0].recognize(r[1]); })
+      .then(function (res) { $("toast").hidden = true; dialogoOrden(Lg.parseOrdenOcr(res.data.text, LST()), url); })
+      .catch(function () { URL.revokeObjectURL(url); toast("No se pudo leer la imagen. Revise su conexión o registre la orden a mano."); });
+  }
+  document.addEventListener("paste", function (e) {
+    if (S.view !== "ordenes" || document.querySelector(".dlg-ov")) return;
+    var it = Array.prototype.find.call((e.clipboardData || {}).items || [], function (x) { return x.type.indexOf("image/") === 0; });
+    if (it) { e.preventDefault(); leerOrden(it.getAsFile()); }
+  });
+  function dialogoOrden(o, url) {
+    var ov = el("div", "dlg-ov"), box = el("form", "dlg"), grid = el("div", "dlg-grid"), F = {};
+    box.appendChild(el("h2", null, "Nueva orden desde imagen"));
+    box.appendChild(el("p", "help", "Revise los datos contra la captura y corrija lo que haga falta. Los campos en rojo no se pudieron leer."));
+    var body = el("div", "dlg-body"), pic = el("img"); pic.src = url; pic.alt = "Captura de la orden"; body.appendChild(pic); body.appendChild(grid); box.appendChild(body);
+    function field(key, label, kind, opts) {
+      var f = el("label", "field", label), i = el(kind === "select" ? "select" : "input");
+      if (kind === "select") {
+        var list = (opts || []).slice(); if (o[key] && list.indexOf(o[key]) < 0) list.unshift(o[key]);
+        i.appendChild(el("option", null, "")); list.forEach(function (n) { var op = el("option", null, n); op.value = n; i.appendChild(op); });
+      } else if (kind === "num") i.inputMode = "numeric";
+      i.value = o[key] == null || o[key] === 0 ? "" : (kind === "num" && key !== "orden" ? fmtN(o[key]) : String(o[key]));
+      function mark() { f.classList.toggle("miss", key !== "obs" && !i.value.trim()); }
+      i.addEventListener("input", mark); mark();
+      f.appendChild(i); grid.appendChild(f); F[key] = i; return i;
+    }
+    field("orden", "Orden", "num"); field("puerto", "Puerto", "select", LST().puertos); field("producto", "Producto", "select", LST().productos);
+    field("motonave", "Motonave"); field("bl", "BL"); field("importacion", "Importación");
+    field("transportadora", "Transportadora", "select", LST().transportadoras); var kil = field("kilos", "Kilos", "num");
+    o.vehiculos = o.kilos ? Math.ceil(o.kilos / kpv()) : 0; var veh = field("vehiculos", "Vehículos", "num"); field("obs", "Observaciones");
+    kil.addEventListener("input", function () { var n = Lg.parseNum(kil.value); if (typeof n === "number") { veh.value = fmtN(Math.ceil(n / kpv())); veh.dispatchEvent(new Event("input")); } });
+    var warn = el("p", "dlg-warn"); box.appendChild(warn);
+    function check() { var n = Lg.parseNum(F.orden.value); warn.textContent = typeof n === "number" && derived().ordSet.has(n) ? "La orden " + n + " ya está registrada. Si la guarda, quedará repetida." : ""; }
+    F.orden.addEventListener("input", check); check();
+    var row = el("div", "dlg-actions"), no = el("button", "btn", "Cancelar"), si = el("button", "btn primary", "Guardar orden");
+    no.type = "button"; si.type = "submit"; row.appendChild(no); row.appendChild(si); box.appendChild(row);
+    function close() { ov.remove(); URL.revokeObjectURL(url); }
+    no.addEventListener("click", close);
+    ov.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+    box.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var orden = Lg.parseNum(F.orden.value);
+      if (typeof orden !== "number") { toast("Escriba el número de orden."); F.orden.focus(); return; }
+      var kilos = Lg.parseNum(F.kilos.value), vehiculos = Lg.parseNum(F.vehiculos.value);
+      create("ordenes", { orden: orden, puerto: F.puerto.value, producto: F.producto.value, motonave: F.motonave.value.trim().toUpperCase(), bl: F.bl.value.trim(),
+        importacion: F.importacion.value.trim().toUpperCase(), transportadora: F.transportadora.value, kilos: typeof kilos === "number" ? kilos : 0,
+        vehiculos: typeof vehiculos === "number" ? vehiculos : 0, obs: F.obs.value.trim() });
+      close(); toast("Orden " + orden + " guardada.");
+    });
+    ov.appendChild(box); document.body.appendChild(ov); F.orden.focus();
   }
 
   /* ---------- exportar a Excel ---------- */
