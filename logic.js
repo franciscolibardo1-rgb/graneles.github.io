@@ -178,9 +178,6 @@
   }
 
 
-  /* Carros de los reportes de puerto que pueden pasar a Descargues: los que tienen una orden registrada
-     (puerto + motonave + BL + transportadora) con cupo de vehículos y aún no están en Descargues.
-     Un carro se reconoce por placa + fecha de salida. Los demás esperan en el reporte. */
   /* ¿El carro del reporte ya está en Descargues? Por placa + fecha de salida; si se registró a mano sin fecha de salida,
      es el mismo carro cuando se descargó entre el día de salida y 6 días después (el viaje toma de 2 a 4 días). */
   function yaEnDescargues(descargues) {
@@ -196,10 +193,21 @@
       return !!dia && (sinSalida.get(pl) || []).some(function (x) { return x >= dia && x <= addDays(dia, 6); });
     };
   }
-  function descarguesPorPasar(reportes, descargues, ordenes, equivList) {
-    var eq = buildEquiv(equivList), cupo = new Map(), esta = yaEnDescargues(descargues), vistos = new Set(), cand = [], out = [];
-    ordenes.forEach(function (o) { if (typeof o.orden === "number") { var k = ordKey(o); cupo.set(k, (cupo.get(k) || 0) + (Number(o.vehiculos) || 0)); } });
-    descargues.forEach(function (d) { var k = descKey(d, eq); if (d.placa && cupo.has(k)) cupo.set(k, cupo.get(k) - 1); });
+  /* Vehículos pedidos y ya recibidos por combinación (puerto + motonave + BL + transportadora). */
+  function cupos(ordenes, descargues, eq) {
+    var m = new Map();
+    ordenes.forEach(function (o) {
+      if (typeof o.orden !== "number") return;
+      var k = ordKey(o), x = m.get(k); if (!x) m.set(k, x = { pedidos: 0, usados: 0 });
+      x.pedidos += Number(o.vehiculos) || 0;
+    });
+    descargues.forEach(function (d) { var x = d.placa && m.get(descKey(d, eq)); if (x) x.usados++; });
+    return m;
+  }
+  /* Carros de los reportes que todavía no están en Descargues. Los reportes sin motonave (COMPAS) la toman de las órdenes
+     con el mismo puerto, BL y transportadora, si es una sola. */
+  function candidatos(reportes, descargues, ordenes, eq) {
+    var esta = yaEnDescargues(descargues), vistos = new Set(), cand = [], motos = new Map();
     Object.keys(reportes || {}).forEach(function (puerto) {
       ((reportes[puerto] || {}).filas || []).forEach(function (f) {
         var d = Object.assign({}, f, { puerto: puerto }), k = up(d.placa).trim() + "|" + String(d.salida || "").slice(0, 16);
@@ -207,8 +215,6 @@
         vistos.add(k); cand.push(d);
       });
     });
-    /* Reportes sin motonave (COMPAS): se toma de las órdenes con el mismo puerto, BL y transportadora, si es una sola. */
-    var motos = new Map();
     ordenes.forEach(function (o) {
       if (typeof o.orden !== "number") return;
       var k = [normPuerto(o.puerto), up(o.bl).trim(), up(o.transportadora).trim()].join("|");
@@ -219,9 +225,15 @@
       var m = motos.get([normPuerto(d.puerto), up(d.bl).trim(), normTransp(eq, d.transportadora)].join("|"));
       if (m && m.size === 1) d.motonave = m.values().next().value;
     });
-    cand.sort(function (a, b) { return toMs(a.salida) - toMs(b.salida); }).forEach(function (d) {
-      var k = descKey(d, eq);
-      if ((cupo.get(k) || 0) > 0) { cupo.set(k, cupo.get(k) - 1); out.push(d); }
+    return cand;
+  }
+  /* Carros de los reportes que pueden pasar a Descargues: los que tienen una orden registrada con cupo de vehículos.
+     Pasan por fecha de salida; los demás esperan en el reporte. */
+  function descarguesPorPasar(reportes, descargues, ordenes, equivList) {
+    var eq = buildEquiv(equivList), cupo = cupos(ordenes, descargues, eq), out = [];
+    candidatos(reportes, descargues, ordenes, eq).sort(function (a, b) { return toMs(a.salida) - toMs(b.salida); }).forEach(function (d) {
+      var x = cupo.get(descKey(d, eq));
+      if (x && x.pedidos - x.usados > 0) { x.usados++; out.push(d); }
     });
     return out;
   }
@@ -293,8 +305,132 @@
     return out;
   }
 
+  /* ---------- pendientes: lo que falta resolver, con el motivo ----------
+     Todo se calcula con los datos de ahora; un caso desaparece solo cuando se resuelve.
+     Cada caso: { tipo, nivel (bad|warn|info), titulo, motivo, cuantos, ir } y `ir` dice a dónde llevar al usuario. */
+  var PEND_TIPOS = [
+    ["sin-orden", "Descargues sin orden", "bad", "descargue", "descargues"], ["cargue-sin-orden", "Cargues con orden no registrada", "bad", "cargue", "cargues"],
+    ["cargue-sin-transp", "Cargues sin transportadora", "bad", "cargue", "cargues"], ["excede", "Descargues de más (exceden su orden)", "warn", "descargue", "descargues"],
+    ["orden-sin-carros", "Órdenes sin ningún carro", "warn", "orden", "órdenes"], ["carro-espera", "Carros del reporte esperando orden", "warn", "carro", "carros"],
+    ["cedula", "Cédulas sin conductor", "warn", "cédula", "cédulas"], ["vencido", "Documentos vencidos", "warn", "documento", "documentos"], ["orden-incompleta", "Órdenes incompletas", "info", "orden", "órdenes"]
+  ];
+  var NIVEL = { bad: 0, warn: 1, info: 2 };
+  function uniq(a) { return a.filter(function (x, i) { return a.indexOf(x) === i; }); }
+  function baseMotonave(m) { var t = String(m == null ? "" : m), i = t.indexOf(":"); return up(i > -1 ? t.slice(0, i) : t).trim(); }
+
+  function pendientes(ordenes, cargues, descargues, listas, hoy, rip, est) {
+    listas = listas || {};
+    var eq = buildEquiv(listas.equivalencias), reportes = listas.reportes || {}, conductores = listas.conductores || {}, out = [];
+    rip = rip || computeRip(descargues, ordenes, listas.equivalencias);
+    est = est || estadoOrdenes(ordenes, descargues, rip);
+    var cupo = cupos(ordenes, descargues, eq), cand = candidatos(reportes, descargues, ordenes, eq), cs = new Map();
+    var pasan = new Set(descarguesPorPasar(reportes, descargues, ordenes, listas.equivalencias).map(function (d) { return d.placa + "|" + d.salida; }));
+    var porId = new Map(), numeros = new Set();
+    ordenes.forEach(function (o) { porId.set(o.id, o); if (typeof o.orden === "number") numeros.add(o.orden); });
+    cand.forEach(function (d) { var k = descKey(d, eq); if (!cs.has(k)) cs.set(k, []); cs.get(k).push(d); });
+    var conocidas = new Set((listas.transportadoras || []).map(up));
+    function conocida(t) { return conocidas.has(normTransp(eq, t)); }
+    function reporteDe(puerto) { var k = Object.keys(reportes).filter(function (x) { return normPuerto(x) === normPuerto(puerto); })[0]; return k ? reportes[k] : null; }
+    function add(tipo, titulo, motivo, cuantos, ir) { out.push({ tipo: tipo, nivel: PEND_TIPOS.filter(function (t) { return t[0] === tipo; })[0][2], titulo: titulo, motivo: motivo, cuantos: cuantos, ir: ir }); }
+
+    /* órdenes que no han recibido (todos) sus carros */
+    est.rows.forEach(function (r) {
+      if (r.estado !== "PENDIENTE" && r.estado !== "EN PROCESO") return;
+      var o = porId.get(r.id); if (!o) return;
+      var k = ordKey(o), x = cupo.get(k) || { pedidos: 0, usados: 0 }, esperan = cs.get(k) || [], rep = reporteDe(o.puerto), por;
+      if (!conocida(o.transportadora)) por = "La transportadora «" + o.transportadora + "» de la orden no está en Listas. Corríjala en Órdenes.";
+      else if (!rep) por = "No hay reporte cargado de " + o.puerto + ". Cárguelo en Descargues, Reportes de puertos.";
+      else if (!esperan.length) {
+        var otras = ((rep.filas || []).filter(function (f) { return up(f.bl).trim() === up(o.bl).trim() && (!f.motonave || baseMotonave(f.motonave) === up(o.motonave).trim()) && normTransp(eq, f.transportadora) !== up(o.transportadora).trim(); }));
+        por = "El reporte de " + o.puerto + " (" + rep.archivo + ", cargado el " + rep.fecha + ") no trae carros de " + o.motonave + " BL " + o.bl + " para " + o.transportadora + "." +
+          (otras.length ? " Sí trae " + otras.length + " de esa motonave y BL para " + uniq(otras.map(function (f) { return normTransp(eq, f.transportadora); })).join(", ") + "." : "");
+      } else if (x.pedidos - x.usados <= 0) por = "Hay " + esperan.length + " carros en el reporte, pero ya no hay cupo: las órdenes de esa combinación suman " + x.pedidos + " vehículos y ya hay " + x.usados + " descargues.";
+      else por = "Hay " + esperan.length + " carros en el reporte que todavía no pasan a Descargues. Guarde la orden otra vez para que pasen.";
+      var ir = { vista: "ordenes", oq: String(o.orden) };
+      if (r.estado === "PENDIENTE") add("orden-sin-carros", "Orden " + o.orden + " · " + o.motonave + " · " + o.transportadora, por, 1, ir);
+      else add("orden-incompleta", "Orden " + o.orden + " · " + o.motonave + " · " + o.transportadora, "Faltan " + r.faltan + " de " + r.pedidos + " carros (llegaron " + r.llegaron + "). " + por, 1, ir);
+    });
+
+    /* carros de los reportes que no han podido pasar a Descargues */
+    var espera = new Map();
+    cand.forEach(function (d) {
+      if (pasan.has(d.placa + "|" + d.salida)) return;
+      var t = normTransp(eq, d.transportadora), k = [d.puerto, baseMotonave(d.motonave), up(d.bl).trim(), t].join("|"), g = espera.get(k);
+      if (!g) espera.set(k, g = { d: d, t: t, n: 0 }); g.n++;
+    });
+    espera.forEach(function (g) {
+      var d = g.d, key = descKey(d, eq), x = cupo.get(key), mot = baseMotonave(d.motonave) || "motonave sin identificar", por, ir;
+      if (!conocida(d.transportadora)) { por = "La transportadora «" + d.transportadora + "» no está en Listas ni tiene equivalencia. Agregue su equivalencia en Listas y los carros pasan solos."; ir = { vista: "listas" }; }
+      else if (!x) { por = "No hay una orden registrada de " + mot + " BL " + d.bl + " para " + g.t + " en " + d.puerto + ". Regístrela en Órdenes y los carros pasan solos."; ir = { vista: "ordenes", oq: "" }; }
+      else { por = "Las órdenes de esa combinación ya están llenas: suman " + x.pedidos + (x.pedidos === 1 ? " vehículo" : " vehículos") + " y ya hay " + x.usados + (x.usados === 1 ? " descargue" : " descargues") + ". Si faltan vehículos, corrija la orden."; ir = { vista: "ordenes", oq: mot }; }
+      add("carro-espera", mot + " · BL " + d.bl + " · " + g.t + " · " + d.puerto, por, g.n, ir);
+    });
+
+    /* descargues sin orden o de más, agrupados por combinación */
+    var grupos = { "SIN ORDEN": new Map(), "EXCEDE ORDEN": new Map() };
+    descargues.forEach(function (d) {
+      var v = rip.get(d.id), g = grupos[v]; if (!g) return;
+      var k = descKey(d, eq), e = g.get(k); if (!e) g.set(k, e = { d: d, n: 0 }); e.n++;
+    });
+    grupos["SIN ORDEN"].forEach(function (e) {
+      var d = e.d, mot = baseMotonave(d.motonave), pu = normPuerto(d.puerto), bl = up(d.bl).trim(), t = normTransp(eq, d.transportadora), por;
+      var misma = ordenes.filter(function (o) { return typeof o.orden === "number" && up(o.motonave).trim() === mot; });
+      var enPuerto = misma.filter(function (o) { return normPuerto(o.puerto) === pu; }), mismoBl = enPuerto.filter(function (o) { return up(o.bl).trim() === bl; });
+      if (!conocida(d.transportadora)) por = "La transportadora «" + d.transportadora + "» no está en Listas ni tiene equivalencia, por eso no coincide con ninguna orden.";
+      else if (!mot) por = "El descargue no trae motonave, así que no se puede buscar su orden.";
+      else if (!misma.length) por = "No hay ninguna orden registrada de " + mot + ". Regístrela en Órdenes.";
+      else if (!enPuerto.length) por = "Hay órdenes de " + mot + ", pero en " + uniq(misma.map(function (o) { return o.puerto; })).join(", ") + " y no en " + d.puerto + ".";
+      else if (!mismoBl.length) por = "Hay órdenes de " + mot + " en " + d.puerto + ", pero con BL " + uniq(enPuerto.map(function (o) { return o.bl; })).join(", ") + " y no con BL " + d.bl + ".";
+      else por = "Hay órdenes de " + mot + " BL " + d.bl + " para " + uniq(mismoBl.map(function (o) { return o.transportadora; })).join(", ") + ", pero no para " + t + ".";
+      add("sin-orden", (mot || "Sin motonave") + " · BL " + d.bl + " · " + t + " · " + d.puerto, por, e.n, { vista: "descargues", estado: "SIN ORDEN" });
+    });
+    grupos["EXCEDE ORDEN"].forEach(function (e, k) {
+      var d = e.d, mias = ordenes.filter(function (o) { return typeof o.orden === "number" && ordKey(o) === k; }), x = cupo.get(k) || { pedidos: 0, usados: 0 };
+      add("excede", baseMotonave(d.motonave) + " · BL " + d.bl + " · " + normTransp(eq, d.transportadora) + " · " + d.puerto,
+        (mias.length === 1 ? "La orden " : "Las órdenes ") + uniq(mias.map(function (o) { return o.orden; })).join(", ") + " de esta combinación suman " + x.pedidos + (x.pedidos === 1 ? " vehículo" : " vehículos") + " y ya llegaron " + x.usados + ": sobran " + Math.max(0, x.usados - x.pedidos) + ".",
+        e.n, { vista: "descargues", estado: "EXCEDE ORDEN" });
+    });
+
+    /* cargues */
+    var sinReg = new Map();
+    cargues.forEach(function (c) {
+      if (!c.fecha) return;
+      if (c.orden != null && c.orden !== "" && !(typeof c.orden === "number" && numeros.has(c.orden))) {
+        var g = sinReg.get(String(c.orden)); if (!g) sinReg.set(String(c.orden), g = { n: 0, veh: 0, desde: c.fecha, hasta: c.fecha }); g.n++; g.veh += Number(c.veh) || 0;
+        if (c.fecha < g.desde) g.desde = c.fecha; if (c.fecha > g.hasta) g.hasta = c.fecha;
+      }
+      if (!c.transportadora && (Number(c.veh) || 0) > 0) {
+        var reg = typeof c.orden === "number" && numeros.has(c.orden);
+        add("cargue-sin-transp", "Cargue del " + ddmmyyyy(c.fecha) + (c.producto ? " · " + c.producto : ""),
+          "Tiene " + c.veh + (Number(c.veh) === 1 ? " vehículo" : " vehículos") + " y ninguna transportadora. " + (reg ? "La orden " + c.orden + " está registrada: escríbala de nuevo y se llena sola." : c.orden ? "La orden " + c.orden + " no está registrada." : "Escriba la orden y se llena sola."), 1, { vista: "cargues", semana: mondayOf(c.fecha) });
+      }
+    });
+    sinReg.forEach(function (g, orden) {
+      add("cargue-sin-orden", "Orden " + orden, g.n + (g.n === 1 ? " cargue programado" : " cargues programados") + " (" + g.veh + " vehículos, " + (g.desde === g.hasta ? "el " + ddmmyyyy(g.desde) : "del " + ddmmyyyy(g.desde) + " al " + ddmmyyyy(g.hasta)) +
+        ") con una orden que no está registrada. Regístrela en Órdenes o corrija el número en Cargues.", g.n, { vista: "cargues", semana: mondayOf(g.desde) });
+    });
+
+    /* conductores */
+    var cedulas = new Map(), recientes = new Map(), desde = addDays(hoy, -30);
+    descargues.forEach(function (d) {
+      var cc = String(d.cc || "").trim(); if (!cc) return;
+      var f = String(d.fechaDescargue || d.salida || "").slice(0, 10);
+      if (!conductores[cc]) { cedulas.set(cc, (cedulas.get(cc) || 0) + 1); return; }
+      if (f >= desde && f <= hoy) recientes.set(cc, (recientes.get(cc) || 0) + 1);
+    });
+    cedulas.forEach(function (n, cc) { add("cedula", "Cédula " + cc, "Está en " + n + (n === 1 ? " descargue" : " descargues") + " y no está en Conductores. Cárguela con un Excel en Conductores.", 1, { vista: "descargues", dq: cc }); });
+    var DOCS = [["soat", "SOAT"], ["tecno", "tecnomecánica"], ["licencia", "licencia"], ["arl", "ARL"]];
+    recientes.forEach(function (n, cc) {
+      var c = conductores[cc], v = DOCS.filter(function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(c[x[0]] || "") && c[x[0]] < hoy; });
+      if (v.length) add("vencido", (c.nombre || "Cédula " + cc) + (c.placa ? " · " + c.placa : ""), "Con " + n + (n === 1 ? " descargue" : " descargues") + " en los últimos 30 días y vencido: " + v.map(function (x) { return x[1] + " (" + ddmmyyyy(c[x[0]]) + ")"; }).join(", ") + ".", v.length, { vista: "conductores", cq: cc });
+    });
+
+    var orden = PEND_TIPOS.map(function (t) { return t[0]; });
+    return out.map(function (x, i) { x.i = i; return x; }).sort(function (a, b) { return NIVEL[a.nivel] - NIVEL[b.nivel] || orden.indexOf(a.tipo) - orden.indexOf(b.tipo) || b.cuantos - a.cuantos || a.i - b.i; });
+  }
+
   var Logic = {
-    computeRip: computeRip, estadoOrdenes: estadoOrdenes, monthWeeks: monthWeeks, resumenMatriz: resumenMatriz,
+    pendientes: pendientes, PEND_TIPOS: PEND_TIPOS, computeRip: computeRip, estadoOrdenes: estadoOrdenes, monthWeeks: monthWeeks, resumenMatriz: resumenMatriz,
     parseNum: parseNum, parseOrdenOcr: parseOrdenOcr, closest: closest, descarguesPorPasar: descarguesPorPasar, datosCargue: datosCargue, yaEnDescargues: yaEnDescargues, normTransp: function (list, s) { return normTransp(buildEquiv(list), s); }, dayName: dayName, ddmmyyyy: ddmmyyyy, addDays: addDays, mondayOf: mondayOf, isoWeek: isoWeek,
     dateFromIso: dateFromIso, daysInMonth: daysInMonth
   };

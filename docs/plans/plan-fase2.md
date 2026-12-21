@@ -2,15 +2,15 @@
 
 Fecha: 21/12/2026. Rama: `no-oficial` (modo local, sin Supabase). Nivel **L**: varios frentes, cambios en datos y en interfaz.
 
-Este documento es solo el plan; nada de esto está implementado todavía.
+Estado (22/12/2026, rama `no-oficial`): **F0, F1 y F2 están hechas.** F3 a F5 siguen en plan. Todo lo hecho se probó con los Excel de diciembre y noviembre y los reportes de RIVERPORT y COMPAS.
 
 ## Resumen
 
 | # | Frente | Tamaño | Depende de una decisión del negocio |
 |---|---|---|---|
-| F0 | Limpieza del código (ponytail y antislop) | S | No |
-| F1 | Nombres cortos de transportadora y columnas ajustables | S | No |
-| F2 | Centro de pendientes, con el motivo de cada caso | M | No |
+| F0 | Limpieza del código (ponytail y antislop). **Hecha** | S | No |
+| F1 | Nombres cortos de transportadora y columnas ajustables. **Hecha** | S | No |
+| F2 | Centro de pendientes, con el motivo de cada caso. **Hecha** | M | No |
 | F3 | Vehículo separado del conductor y alerta de duplicados | M | Solo confirmar la regla de saldos |
 | F4 | Participación semanal por transportadora, con alertas | M | Faltan los porcentajes de una semana real |
 | F5 | Formato de facturación de Carjex | M | Falta un ejemplo del correo actual |
@@ -43,6 +43,8 @@ Verificación: las pruebas de navegador que ya existen (órdenes desde imagen, r
 - Se puede ensanchar cualquier columna arrastrando el borde del encabezado; el ancho se recuerda en el navegador. Al pasar el mouse sobre una celda cortada se ve el texto completo.
 
 ## F2. Centro de pendientes
+
+**Hecho:** pantalla **Pendientes** (segunda del menú, con la cantidad de casos), resumen en Inicio y los avisos al guardar una orden con el botón "Ver el motivo". Las reglas están en `Logic.pendientes` (`logic.js`). Los casos de placa o dato duplicado y de participación entran con F3 y F4. Los carros que esperan en un reporte se agrupan por motonave, BL y transportadora.
 
 **Pedido:** hoy el panel avisa con un mensaje que se va solo, pero no hay dónde ver qué sigue pendiente ni por qué.
 

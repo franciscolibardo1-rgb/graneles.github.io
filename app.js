@@ -21,6 +21,7 @@
 
   var NAV = [
     ["inicio", "Inicio"],
+    ["pendientes", "Pendientes"],
     ["ordenes", "Órdenes"],
     ["descargues", "Descargues"],
     ["cargues", "Cargues"],
@@ -37,7 +38,7 @@
     loaded: { ordenes: false, cargues: false, descargues: false, listas: false },
     pend: {},
     week: Lg.mondayOf(todayIso()),
-    fq: null, dq: { q: "", puerto: "", estado: "", recientes: true }, oq: "", eq: "TODOS",
+    fq: null, dq: { q: "", puerto: "", estado: "", recientes: true }, oq: "", cq: "", pq: "", pt: "", eq: "TODOS",
     rs: { y: new Date().getFullYear(), m: new Date().getMonth() + 1, puerto: "", producto: "", transportadora: "" }
   };
   (function initFq() {
@@ -60,7 +61,7 @@
     S.ordenes.forEach(function (o) {
       if (typeof o.orden === "number") { ordSet.add(o.orden); if (!ordMap.has(o.orden)) ordMap.set(o.orden, o); }
     });
-    dv = { ver: S.ver, rip: rip, est: est, ordSet: ordSet, ordMap: ordMap };
+    dv = { ver: S.ver, rip: rip, est: est, ordSet: ordSet, ordMap: ordMap, pend: Lg.pendientes(S.ordenes, S.cargues, S.descargues, LST(), todayIso(), rip, est) };
     return dv;
   }
   function ordenNoRegistrada(c) {
@@ -139,10 +140,10 @@
   }
   /* Pasa a Descargues los carros de los reportes de puerto cuya orden ya está registrada. */
   var pasados = new Set(), ultimoPase = 0;
-  function mensajePase() {
-    return ultimoPase ? (ultimoPase === 1 ? "Pasó 1 carro" : "Pasaron " + ultimoPase + " carros") + " de los reportes de puertos a Descargues."
-      : Object.keys(LST().reportes || {}).length ? "Aún no hay carros de esta orden en los reportes de puertos; pasarán cuando cargue el reporte que los traiga."
-      : "No hay reportes de puertos cargados: cárguelos en Descargues → Reportes de puertos para que sus carros pasen.";
+  /* Después de guardar una orden: dice si pasaron carros a Descargues o, si no, que el motivo está en Pendientes. */
+  function avisoOrden(prefijo, numero) {
+    if (ultimoPase) { toast(prefijo + (ultimoPase === 1 ? "Pasó 1 carro" : "Pasaron " + ultimoPase + " carros") + " de los reportes de puertos a Descargues."); return; }
+    toast(prefijo + "Todavía no tiene carros en Descargues.", "Ver el motivo", function () { S.pq = ""; S.pt = String(numero); location.hash = "pendientes"; });
   }
   function pasarReportes() {
     ultimoPase = 0;
@@ -156,6 +157,14 @@
     });
     nuevos.forEach(function (d) { pasados.add(d.placa + "|" + d.salida); });
     toast(nuevos.length === 1 ? "Se pasó 1 carro del reporte del puerto a Descargues." : "Se pasaron " + nuevos.length + " carros de los reportes de puerto a Descargues.");
+  }
+  /* Lleva a la pantalla donde se resuelve un caso de Pendientes y deja los filtros listos. */
+  function irA(ir) {
+    if (ir.vista === "descargues") { S.dq.q = ir.dq || ""; S.dq.estado = ir.estado || ""; S.dq.puerto = ""; }
+    if (ir.oq != null) S.oq = ir.oq;
+    if (ir.cq != null) S.cq = ir.cq;
+    if (ir.semana) S.week = ir.semana;
+    location.hash = ir.vista;
   }
   function removeRow(coll, id, data) {
     if (S.ro || !S.db) return;
@@ -363,7 +372,7 @@
       rowsNow.slice(0, limit).forEach(function (r) {
         var t = el("tr");
         cols.forEach(function (c) {
-          var td = el("td", "ro" + (c.align === "r" ? " r num" : "")), v = c.get(r);
+          var td = el("td", "ro" + (c.align === "r" ? " r num" : "") + (c.wrap ? " wrap" : "")), v = c.get(r);
           if (v instanceof Node) td.appendChild(v); else td.textContent = v == null ? "" : v;
           t.appendChild(td);
         });
@@ -426,25 +435,51 @@
         tileEls.comp.textContent = fmtN(est.completas + est.cerradas);
         tileEls.veh.textContent = fmtN(S.cargues.reduce(function (a, c) { return a + (c.fecha.slice(0, 7) === pre ? (Number(c.veh) || 0) : 0); }, 0));
         tileEls.av.textContent = Math.round(est.avance * 100) + "%";
-        var items = [];
-        var noReg = S.cargues.filter(ordenNoRegistrada).length;
-        var sinT = S.cargues.filter(function (c) { return !c.transportadora && (Number(c.veh) || 0) > 0; }).length;
-        var sinO = 0, exc = 0; d.rip.forEach(function (v) { if (v === "SIN ORDEN") sinO++; else if (v === "EXCEDE ORDEN") exc++; });
-        items.push([noReg, "cargues con una orden que no está registrada en Órdenes", noReg ? "bad" : "ok", "cargues"]);
-        items.push([sinT, "cargues sin transportadora", sinT ? "bad" : "ok", "cargues"]);
-        items.push([sinO, "descargues sin orden asignada", sinO ? "bad" : "ok", "descargues", "SIN ORDEN"]);
-        items.push([exc, "descargues que exceden los vehículos de su orden", exc ? "warn" : "ok", "descargues", "EXCEDE ORDEN"]);
-        items.push([est.enProceso, "órdenes en proceso", "", "estado"]);
-        items.push([est.pendientes, "órdenes pendientes, sin ningún carro recibido", est.pendientes ? "warn" : "ok", "estado"]);
+        var por = {}; d.pend.forEach(function (x) { por[x.tipo] = (por[x.tipo] || 0) + x.cuantos; });
+        var items = Lg.PEND_TIPOS.filter(function (t) { return por[t[0]]; }).map(function (t) { return [por[t[0]], t[1], t[2] === "info" ? "" : t[2], t[0]]; });
         ul.textContent = "";
-        items = items.filter(function (it) { return it[0] > 0; });
         if (!items.length) ul.appendChild(el("li", "none", "No hay nada pendiente: todas las órdenes y descargues cuadran."));
         items.forEach(function (it) {
           var li = el("li"); li.appendChild(el("span", "n " + it[2], fmtN(it[0]))); li.appendChild(el("span", "t", it[1]));
           var b = el("button", "btn sm", "Ver"); b.type = "button";
-          b.addEventListener("click", function () { if (it[4]) S.dq.estado = it[4]; location.hash = it[3]; });
+          b.addEventListener("click", function () { S.pq = it[3]; S.pt = ""; location.hash = "pendientes"; });
           li.appendChild(b); ul.appendChild(li);
         });
+      }
+    };
+  };
+
+  views.pendientes = function (root) {
+    root.appendChild(head("Pendientes", "Lo que falta resolver y por qué. Se calcula con los datos de ahora: cuando un caso se resuelve, desaparece solo.").el);
+    var tools = el("div", "tools"), search = el("input", "search"), cnt = el("span"), chips = el("div", "chips"), sig = "";
+    search.type = "search"; search.placeholder = "Buscar un caso"; search.setAttribute("aria-label", "Buscar en pendientes");
+    tools.appendChild(search); tools.appendChild(el("span", "grow")); tools.appendChild(cnt); root.appendChild(tools); root.appendChild(chips);
+    search.addEventListener("input", function () { S.pt = search.value; renderCurrent(); });
+    var nombre = {}, unidad = {}; Lg.PEND_TIPOS.forEach(function (t) { nombre[t[0]] = t[1]; unidad[t[0]] = t; });
+    var rt = ReadTable([
+      { label: "Tipo", get: function (r) { return pill(nombre[r.tipo], r.nivel); } },
+      { label: "Caso", wrap: true, get: function (r) { return r.titulo; } },
+      { label: "Cantidad", align: "r", get: function (r) { return fmtN(r.cuantos) + " " + unidad[r.tipo][r.cuantos === 1 ? 3 : 4]; } },
+      { label: "Motivo", wrap: true, get: function (r) { return r.motivo; } },
+      { label: "", get: function (r) { var b = el("button", "btn sm", "Ver"); b.type = "button"; b.addEventListener("click", function () { irA(r.ir); }); return b; } }
+    ], { maxH: "66vh", pageSize: 100, emptyText: "No hay pendientes en esta vista." });
+    root.appendChild(rt.el);
+    return {
+      update: function () {
+        var todos = derived().pend, cuenta = {};
+        todos.forEach(function (x) { cuenta[x.tipo] = (cuenta[x.tipo] || 0) + x.cuantos; });
+        var firma = JSON.stringify(cuenta) + "|" + S.pq;
+        if (firma !== sig) {
+          sig = firma; chips.textContent = "";
+          [["", "Todos"]].concat(Lg.PEND_TIPOS.filter(function (t) { return cuenta[t[0]]; }).map(function (t) { return [t[0], t[1] + " (" + cuenta[t[0]] + ")"]; })).forEach(function (c) {
+            var b = el("button", "chip", c[1]); b.type = "button"; b.setAttribute("aria-pressed", S.pq === c[0] ? "true" : "false");
+            b.addEventListener("click", function () { S.pq = c[0]; renderCurrent(); }); chips.appendChild(b);
+          });
+        }
+        if (document.activeElement !== search) search.value = S.pt;
+        var q = S.pt.trim().toLowerCase(), ver = todos.filter(function (x) { return (!S.pq || x.tipo === S.pq) && (!q || (x.titulo + " " + x.motivo + " " + nombre[x.tipo]).toLowerCase().indexOf(q) > -1); });
+        cnt.textContent = todos.length ? fmtN(ver.length) + " de " + fmtN(todos.length) + " casos" : "Sin pendientes";
+        rt.update(ver);
       }
     };
   };
@@ -599,7 +634,7 @@
         var o = Object.assign({}, d, p), clave = ["orden", "puerto", "motonave", "bl", "transportadora", "vehiculos"];
         patch("ordenes", id, p).then(function () {
           /* Con los datos clave completos, decir qué pasó con sus carros (igual que al guardar desde imagen). */
-          if (clave.indexOf(key) > -1 && clave.every(function (k) { return o[k] != null && o[k] !== "" && o[k] !== 0; })) toast("Orden " + o.orden + ": " + mensajePase());
+          if (clave.indexOf(key) > -1 && clave.every(function (k) { return o[k] != null && o[k] !== "" && o[k] !== 0; })) avisoOrden("Orden " + o.orden + ": ", o.orden);
         });
       },
       onDelete: function (id, d) { removeRow("ordenes", id, d); }
@@ -698,11 +733,11 @@
   function guardarConductores(obj) { return saveListas({ conductores: obj }); }
   views.conductores = function (root) {
     root.appendChild(head("Conductores", "Cargue Excel con la columna C.C conductor (el de descargues o el mensual): los conductores se suman a esta lista y, si la cédula ya existe, se actualizan sus datos. En Descargues basta escribir la cédula. Los vencimientos ya pasados salen en rojo.").el);
-    var tools = el("div", "tools"), search = el("input", "search"), imp = el("button", "btn primary", "Agregar Excel de conductores"), fi = el("input"), cnt = el("span"), q = "";
+    var tools = el("div", "tools"), search = el("input", "search"), imp = el("button", "btn primary", "Agregar Excel de conductores"), fi = el("input"), cnt = el("span");
     search.type = "search"; search.placeholder = "Buscar cédula, nombre, placa…"; search.setAttribute("aria-label", "Buscar conductores");
     imp.type = "button"; fi.type = "file"; fi.accept = ".xlsx,.xlsm,.xls"; fi.hidden = true;
     tools.appendChild(search); tools.appendChild(imp); tools.appendChild(fi); tools.appendChild(el("span", "grow")); tools.appendChild(cnt); root.appendChild(tools);
-    search.addEventListener("input", function () { q = search.value.trim().toLowerCase(); grid.resetPage(); renderCurrent(); });
+    search.addEventListener("input", function () { S.cq = search.value; grid.resetPage(); renderCurrent(); });
     imp.addEventListener("click", function () { if (S.ro) { toast("Está en modo lectura."); return; } fi.click(); });
     fi.addEventListener("change", function () {
       var f = fi.files[0]; fi.value = ""; if (!f) return;
@@ -721,7 +756,7 @@
       getRows: function () {
         var o = conductores();
         return Object.keys(o).sort(function (a, b) { return String(o[a].nombre || "").localeCompare(String(o[b].nombre || "")); })
-          .filter(function (k) { var c = o[k]; return !q || [c.cc, c.nombre, c.placa, c.celular].join(" ").toLowerCase().indexOf(q) > -1; })
+          .filter(function (k) { var c = o[k], q = S.cq.trim().toLowerCase(); return !q || [c.cc, c.nombre, c.placa, c.celular].join(" ").toLowerCase().indexOf(q) > -1; })
           .map(function (k) { return { id: k, d: o[k] }; });
       },
       onEdit: function (id, key, val) {
@@ -738,7 +773,7 @@
         toast("Conductor eliminado.", "Deshacer", function () { var b = Object.assign({}, conductores()); b[id] = prev; guardarConductores(b); });
       }
     });
-    return { update: function (force) { if (document.activeElement !== search) search.value = q; cnt.textContent = fmtN(Object.keys(conductores()).length) + " conductores"; grid.update(force); } };
+    return { update: function (force) { if (document.activeElement !== search) search.value = S.cq; cnt.textContent = fmtN(Object.keys(conductores()).length) + " conductores"; grid.update(force); } };
   };
 
   views.estado = function (root) {
@@ -891,6 +926,7 @@
   function renderCurrent(force) {
     if (!S.db) return;
     ensure(S.view).update(force);
+    var ins = $("ins-pend"), n = derived().pend.length; ins.textContent = n; ins.hidden = !n;
     refreshLists();
   }
   function refreshLists() {
@@ -921,6 +957,7 @@
     var nav = $("nav");
     NAV.forEach(function (n) {
       var a = el("a", null, n[1]); a.href = "#" + n[0]; a.dataset.v = n[0]; nav.appendChild(a);
+      if (n[0] === "pendientes") { var ins = el("span", "badge"); ins.id = "ins-pend"; ins.hidden = true; a.appendChild(ins); }
     });
     var acts = el("div", "acts"); nav.after(acts);
     /* Tema claro (Italcol) u oscuro; se recuerda en este navegador. */
@@ -1094,7 +1131,7 @@
       var kilos = Lg.parseNum(F.kilos.value), vehiculos = Lg.parseNum(F.vehiculos.value);
       create("ordenes", { orden: orden, puerto: F.puerto.value, producto: F.producto.value, motonave: F.motonave.value.trim().toUpperCase(), bl: F.bl.value.trim(),
         importacion: F.importacion.value.trim().toUpperCase(), transportadora: F.transportadora.value, kilos: typeof kilos === "number" ? kilos : 0,
-        vehiculos: typeof vehiculos === "number" ? vehiculos : 0, obs: F.obs.value.trim() }).then(function () { toast("Orden " + orden + " guardada. " + mensajePase()); });
+        vehiculos: typeof vehiculos === "number" ? vehiculos : 0, obs: F.obs.value.trim() }).then(function () { avisoOrden("Orden " + orden + " guardada. ", orden); });
       D.cerrar();
     });
     D.abrir(F.orden);

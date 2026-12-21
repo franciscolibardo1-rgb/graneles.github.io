@@ -22,6 +22,10 @@ Un vehículo equivale a **35.000 kg** (parámetro en LISTAS!B5).
 | Puertos | RIVERPORT, TRADEMAR, PALERMO y COMPAS (Barranquilla); OPERLOG (Santa Marta) |
 | Equivalencias (K:L) | Razón social que usa el puerto en sus reportes → nombre corto de la transportadora. Ejemplo: "TTC GRANEL" y "TRANSPORTES TERRESTRES DE CARGA LTDA" → TTCARGA |
 
+## Cómo avisa el panel
+
+La pantalla **Pendientes** junta lo que falta resolver, cada caso con su motivo: órdenes sin carros o incompletas, carros de los reportes de puertos esperando una orden, descargues SIN ORDEN o que EXCEDEN su orden, cargues con orden no registrada o sin transportadora, cédulas que no están en Conductores y documentos vencidos de conductores con descargues en los últimos 30 días. No es un registro de avisos: se recalcula con los datos de ahora y un caso desaparece cuando se resuelve.
+
 ## Hojas y procesos
 
 ### ÓRDENES

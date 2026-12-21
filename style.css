@@ -216,3 +216,5 @@ tr.total td{font-weight:700;background:var(--sky)!important;border-top:2px solid
 .dlg-table{border-collapse:collapse;font-size:14px;margin:0 0 12px;width:100%}
 .dlg-table th,.dlg-table td{position:static;border:1px solid var(--line);padding:6px 8px;text-align:left}
 .dlg-list{margin:0 0 12px;padding-left:20px;font-size:14px}
+.ro.wrap{white-space:normal;min-width:220px;max-width:520px;line-height:1.35}
+.badge{margin-left:8px;padding:0 8px;border-radius:99px;background:var(--bad);color:var(--on-blue);font:600 12px/18px var(--body);vertical-align:1px}
