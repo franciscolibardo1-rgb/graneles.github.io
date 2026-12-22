@@ -2,7 +2,7 @@
 
 Fecha: 21/12/2026. Rama: `no-oficial` (modo local, sin Supabase). Nivel **L**: varios frentes, cambios en datos y en interfaz.
 
-Estado (22/12/2026, rama `no-oficial`): **F0, F1 y F2 están hechas.** F3 a F5 siguen en plan. Todo lo hecho se probó con los Excel de diciembre y noviembre y los reportes de RIVERPORT y COMPAS.
+Estado (22/12/2026, rama `no-oficial`): **F0, F1, F2 y F3 están hechas.** F4 y F5 siguen en plan. Todo lo hecho se probó con los Excel de diciembre y noviembre y los reportes de RIVERPORT y COMPAS.
 
 ## Resumen
 
@@ -11,7 +11,7 @@ Estado (22/12/2026, rama `no-oficial`): **F0, F1 y F2 están hechas.** F3 a F5 s
 | F0 | Limpieza del código (ponytail y antislop). **Hecha** | S | No |
 | F1 | Nombres cortos de transportadora y columnas ajustables. **Hecha** | S | No |
 | F2 | Centro de pendientes, con el motivo de cada caso. **Hecha** | M | No |
-| F3 | Vehículo separado del conductor y alerta de duplicados | M | Solo confirmar la regla de saldos |
+| F3 | Vehículo separado del conductor y alerta de duplicados. **Hecha** | M | Solo confirmar la regla de saldos |
 | F4 | Participación semanal por transportadora, con alertas | M | Faltan los porcentajes de una semana real |
 | F5 | Formato de facturación de Carjex | M | Falta un ejemplo del correo actual |
 | F6 | Captura de orden nueva | - | Cerrado: no es importante |
@@ -66,6 +66,8 @@ Verificación: las pruebas de navegador que ya existen (órdenes desde imagen, r
 **Cómo se hace:** las reglas van en `logic.js` como funciones puras, una por caso, que devuelven `{tipo, motivo, ir_a}`. Se prueban con Node usando los Excel de diciembre y noviembre. La pantalla solo las lista y filtra. Los avisos que ya existen (al guardar una orden, al cargar un reporte) pasan a decir "Ver en Pendientes".
 
 ## F3. Vehículo separado del conductor, y duplicados
+
+**Hecho (22/12/2026):** Listas guarda `vehiculos` por placa, aparte de los conductores; el mismo Excel alimenta las dos listas y los datos que ya estaban se reparten solos la primera vez. Descargues toma los datos del conductor de la cédula y los del vehículo de la placa de cada descargue. Pendientes avisa duplicados exactos y posibles saldos (con botón **Confirmar saldo**), y los SOAT y tecnomecánicas vencidos salen por vehículo. La regla de saldos quedó distinta de la propuesta aquí abajo: ver `docs/DECISIONES.md`.
 
 **Pedido:** "el conductor no siempre será el mismo vehículo". **Respuesta del cliente:** la placa de un descargue es siempre la del vehículo que cargó (el cabezote); no hay otra placa que seguir.
 

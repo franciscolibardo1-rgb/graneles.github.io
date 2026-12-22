@@ -146,6 +146,9 @@
     ["placa", /^PLACA$/], ["soat", /SOAT/], ["tecno", /TECNOMEC/], ["licencia", /LICENCIA/], ["arl", /ARL/],
     ["marca", /MARCA/], ["modelo", /MODELO/], ["color", /^COLOR$/], ["celular", /CELULAR/]
   ];
+  /* Cada fila del Excel aporta un conductor (por cédula) y un vehículo (por placa). Estos campos son del vehículo. */
+  var VEHICULO = { soat: 1, tecno: 1, marca: 1, modelo: 1, color: 1 };
+  function placa(v) { return String(v == null ? "" : v).toUpperCase().replace(/[^A-Z0-9]/g, ""); }
   var FECHAS_COND = { nacimiento: 1, soat: 1, tecno: 1, licencia: 1, arl: 1 };
   /* Vencimientos: al juntar archivos se conserva la fecha más lejana (un documento renovado no "retrocede"). */
   var VENCE = { soat: 1, tecno: 1, licencia: 1, arl: 1 };
@@ -160,7 +163,7 @@
   /* "3144020036;3144020036" o "3102275344;0" -> el primer número de al menos 7 dígitos. */
   function celular(v) { var p = String(v == null ? "" : v).replace(/\.0+$/, "").split(/[;,\/]| - /).map(function (x) { return x.replace(/\D/g, ""); }).filter(function (x) { return x.length >= 7; }); return p[0] || ""; }
   function parseConductores(XLSX, buf) {
-    var wb = XLSX.read(buf, { type: "array" }), out = {}, filas = 0, errores = 0;
+    var wb = XLSX.read(buf, { type: "array" }), out = {}, veh = {}, filas = 0, errores = 0;
     function u(v) { return String(v == null ? "" : v).replace(/\s+/g, " ").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
     var MES = { ene: 1, jan: 1, feb: 2, mar: 3, abr: 4, apr: 4, may: 5, jun: 6, jul: 7, ago: 8, aug: 8, sep: 9, set: 9, oct: 10, nov: 11, dic: 12, dec: 12 };
     function fecha(x) {
@@ -195,22 +198,33 @@
           if (xc.t === "e") { errores++; continue; }
           var cc = cedula(xc.v); if (!cc) continue;
           filas++;
-          var d = out[cc] || (out[cc] = { cc: cc });
+          var d = out[cc] || (out[cc] = { cc: cc }), pl = col.placa == null ? "" : placa((cell(r, col.placa) || {}).v), v = pl ? veh[pl] || (veh[pl] = { placa: pl }) : null;
           CAMPOS_COND.forEach(function (f) {
-            var k = f[0]; if (k === "cc" || col[k] == null) return;
+            var k = f[0]; if (k === "cc" || k === "placa" || col[k] == null) return;
+            if (VEHICULO[k] && !v) return;
             var x = cell(r, col[k]); if (k === "licencia" && (!x || x.v == null || x.v === "") && col.licencia2 != null) x = cell(r, col.licencia2);
             if (!x || x.t === "e" || x.v == null || String(x.v).trim() === "") return;
-            var v = FECHAS_COND[k] ? fecha(x) : k === "celular" ? celular(x.v) : k === "sangre" ? String(x.v).replace(/\s/g, "").toUpperCase().replace(/^0/, "O") : String(x.v).trim();
-            if (v) d[k] = VENCE[k] && d[k] > v ? d[k] : v;
+            var val = FECHAS_COND[k] ? fecha(x) : k === "celular" ? celular(x.v) : k === "sangre" ? String(x.v).replace(/\s/g, "").toUpperCase().replace(/^0/, "O") : String(x.v).trim();
+            var dst = VEHICULO[k] ? v : d;
+            if (val) dst[k] = VENCE[k] && dst[k] > val ? dst[k] : val;
           });
         }
         break;
       }
     });
-    var lista = Object.keys(out).map(function (k) { return out[k]; });
+    var lista = Object.keys(out).map(function (k) { return out[k]; }), vehiculos = Object.keys(veh).map(function (k) { return veh[k]; });
     if (!lista.length) throw new Error(errores ? "Las celdas de cédula de este Excel tienen errores (#REF!): son fórmulas que apuntan a otro archivo. Copie y pegue como valores y cárguelo de nuevo."
       : "No encontré la columna \"C.C conductor\" con cédulas en este Excel.");
-    return { conductores: lista, filas: filas, errores: errores };
+    return { conductores: lista, vehiculos: vehiculos, filas: filas, errores: errores };
+  }
+  /* Datos viejos: el conductor traía los campos del vehículo. Se reparten por placa, con la fecha más lejana de cada vencimiento. */
+  function vehiculosDeConductores(conductores) {
+    var out = {};
+    Object.keys(conductores || {}).forEach(function (k) {
+      var c = conductores[k], pl = placa(c.placa); if (!pl) return;
+      out[pl] = unirConductor(out[pl], { placa: pl, soat: c.soat, tecno: c.tecno, marca: c.marca, modelo: c.modelo, color: c.color });
+    });
+    return out;
   }
 
   function normSal(x) {
@@ -248,7 +262,7 @@
     var cargues = parsed.cargues.map(function (o, i) { var c = strip(o); c.ord = i + 1; c.id = "c" + pad3(i + 1); return c; });
     return {
       /* El Excel mensual no trae reportes de puertos ni conductores: se conservan los que ya hay en el panel. */
-      result: { listas: Object.assign({}, parsed.listas, (cur.listas || {}).reportes ? { reportes: cur.listas.reportes } : {}, (cur.listas || {}).conductores ? { conductores: cur.listas.conductores } : {}), ordenes: ordenes, cargues: cargues, descargues: descargues },
+      result: { listas: Object.assign({}, parsed.listas, (cur.listas || {}).reportes ? { reportes: cur.listas.reportes } : {}, (cur.listas || {}).conductores ? { conductores: cur.listas.conductores } : {}, (cur.listas || {}).vehiculos ? { vehiculos: cur.listas.vehiculos } : {}, (cur.listas || {}).saldosOk ? { saldosOk: cur.listas.saldosOk } : {}), ordenes: ordenes, cargues: cargues, descargues: descargues },
       carry: carry.map(function (x) { return { orden: x.o.orden, producto: x.o.producto, motonave: x.o.motonave, transportadora: x.o.transportadora, pedidos: x.e.pedidos, llegaron: x.e.llegaron, faltan: x.e.faltan, estado: x.e.estado }; }),
       carryDescargues: carryDesc.length,
       antes: { ordenes: cur.ordenes.length, cargues: cur.cargues ? cur.cargues.length : 0, descargues: cur.descargues.length },
@@ -258,6 +272,6 @@
   }
   function pad3(n) { return String(n).padStart(3, "0"); }
 
-  var api = { parse: parse, plan: plan, normSal: normSal, parseReporte: parseReporte, parseConductores: parseConductores, unirConductor: unirConductor, cedula: cedula };
+  var api = { parse: parse, plan: plan, normSal: normSal, parseReporte: parseReporte, parseConductores: parseConductores, vehiculosDeConductores: vehiculosDeConductores, placa: placa, unirConductor: unirConductor, cedula: cedula };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.ExcelImport = api;
 })(typeof window !== "undefined" ? window : this);

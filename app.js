@@ -158,6 +158,11 @@
     nuevos.forEach(function (d) { pasados.add(d.placa + "|" + d.salida); });
     toast(nuevos.length === 1 ? "Se pasó 1 carro del reporte del puerto a Descargues." : "Se pasaron " + nuevos.length + " carros de los reportes de puerto a Descargues.");
   }
+  /* Un saldo confirmado deja de avisar: la clave (placa|día de salida) queda en Listas. */
+  function confirmarSaldo(clave) {
+    var ok = (LST().saldosOk || []).filter(function (k) { return k !== clave; });
+    saveListas({ saldosOk: ok.concat(clave) }); toast("Saldo confirmado.", "Deshacer", function () { saveListas({ saldosOk: ok }); });
+  }
   /* Lleva a la pantalla donde se resuelve un caso de Pendientes y deja los filtros listos. */
   function irA(ir) {
     if (ir.vista === "descargues") { S.dq.q = ir.dq || ""; S.dq.estado = ir.estado || ""; S.dq.puerto = ""; }
@@ -173,6 +178,12 @@
     toast("Fila eliminada.", "Deshacer", function () {
       enqueue(coll + "/" + id, function () { return S.db.doc(coll + "/" + id).set(copy); }).catch(onWriteError);
     });
+  }
+  /* Una sola vez: los datos viejos traían placa, SOAT, tecnomecánica, marca, modelo y color dentro de cada conductor. */
+  function repartirVehiculos() {
+    var l = S.listas; if (!l || l.vehiculos || S.ro || !S.db) return;
+    var v = window.ExcelImport.vehiculosDeConductores(l.conductores);
+    if (Object.keys(v).length) saveListas({ vehiculos: v });
   }
   function saveListas(p) {
     if (S.ro || !S.db) return Promise.resolve();
@@ -461,7 +472,10 @@
       { label: "Caso", wrap: true, get: function (r) { return r.titulo; } },
       { label: "Cantidad", align: "r", get: function (r) { return fmtN(r.cuantos) + " " + unidad[r.tipo][r.cuantos === 1 ? 3 : 4]; } },
       { label: "Motivo", wrap: true, get: function (r) { return r.motivo; } },
-      { label: "", get: function (r) { var b = el("button", "btn sm", "Ver"); b.type = "button"; b.addEventListener("click", function () { irA(r.ir); }); return b; } }
+      { label: "", get: function (r) {
+        var w = el("div", "acts-row"), b = el("button", "btn sm", "Ver"); b.type = "button"; b.addEventListener("click", function () { irA(r.ir); }); w.appendChild(b);
+        if (r.accion) { var a = el("button", "btn sm primary", r.accion.texto); a.type = "button"; a.addEventListener("click", function () { confirmarSaldo(r.accion.clave); }); w.appendChild(a); }
+        return w; } }
     ], { maxH: "66vh", pageSize: 100, emptyText: "No hay pendientes en esta vista." });
     root.appendChild(rt.el);
     return {
@@ -683,12 +697,14 @@
         { key: "remesa", label: "Remesa", type: "text", w: 100 },
         { key: "cc", label: "C.C. conductor", type: "text", w: 120, cls: function (d) { return d.cc && !conductores()[d.cc] ? "bad" : ""; } },
         { key: "conductor", label: "Conductor", type: "text", w: 240 }
-      ].concat(COND_COLS.map(function (c) {
-        /* Se leen de Conductores con la cédula del descargue: si el dato cambia allá, se ve cambiado aquí. */
-        return { key: "_c_" + c[0], label: c[1], type: "computed", w: c[2] === "date" ? 110 : 100,
-          cls: c[3] ? function (d) { return vencido((conductores()[d.cc] || {})[c[0]]) ? "bad" : ""; } : null,
-          render: function (d, node) { var v = (conductores()[d.cc] || {})[c[0]] || ""; node.textContent = c[2] === "date" ? (Lg.ddmmyyyy(v) || v) : v; } };
-      })),
+      ].concat([[COND_COLS, "_c_", function (d) { return conductores()[d.cc] || {}; }], [VEH_COLS, "_v_", vehiculoDe]].reduce(function (a, g) {
+        /* Se leen de Conductores (con la cédula del descargue) y de Vehículos (con su placa): si el dato cambia allá, se ve cambiado aquí. */
+        return a.concat(g[0].map(function (c) {
+          return { key: g[1] + c[0], label: c[1], type: "computed", w: c[2] === "date" ? 110 : 100,
+            cls: c[3] ? function (d) { return vencido(g[2](d)[c[0]]) ? "bad" : ""; } : null,
+            render: function (d, node) { var v = g[2](d)[c[0]] || ""; node.textContent = c[2] === "date" ? (Lg.ddmmyyyy(v) || v) : v; } };
+        }));
+      }, [])),
       getRows: function () {
         var q = S.dq.q.trim().toLowerCase(), rip = derived().rip;
         var rows = S.descargues.filter(function (d) {
@@ -723,18 +739,18 @@
   };
 
   /* ---------- conductores: se cargan desde Excel y se consultan por cédula en Descargues ---------- */
-  var COND_COLS = [
-    ["nacimiento", "Nacimiento", "date"], ["sangre", "Tipo de sangre", "text"], ["placa", "Placa", "text"],
-    ["soat", "Vto SOAT", "date", 1], ["tecno", "Vto tecnomecánica", "date", 1], ["licencia", "Vto licencia", "date", 1], ["arl", "Vto ARL", "date", 1],
-    ["marca", "Marca", "text"], ["modelo", "Modelo", "text"], ["color", "Color", "text"], ["celular", "Celular", "text"]
-  ];
+  /* Del conductor (por cédula) y del vehículo (por la placa del descargue): [campo, título, tipo, vence]. */
+  var COND_COLS = [["nacimiento", "Nacimiento", "date"], ["sangre", "Tipo de sangre", "text"], ["licencia", "Vto licencia", "date", 1], ["arl", "Vto ARL", "date", 1], ["celular", "Celular", "text"]];
+  var VEH_COLS = [["soat", "Vto SOAT", "date", 1], ["tecno", "Vto tecnomecánica", "date", 1], ["marca", "Marca", "text"], ["modelo", "Modelo", "text"], ["color", "Color", "text"]];
   function conductores() { return LST().conductores || {}; }
+  function vehiculos() { return LST().vehiculos || {}; }
+  function vehiculoDe(d) { return vehiculos()[Lg.normPlaca(d.placa)] || {}; }
   function vencido(v) { return /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) && v < todayIso(); }
   function guardarConductores(obj) { return saveListas({ conductores: obj }); }
   views.conductores = function (root) {
     root.appendChild(head("Conductores", "Cargue Excel con la columna C.C conductor (el de descargues o el mensual): los conductores se suman a esta lista y, si la cédula ya existe, se actualizan sus datos. En Descargues basta escribir la cédula. Los vencimientos ya pasados salen en rojo.").el);
     var tools = el("div", "tools"), search = el("input", "search"), imp = el("button", "btn primary", "Agregar Excel de conductores"), fi = el("input"), cnt = el("span");
-    search.type = "search"; search.placeholder = "Buscar cédula, nombre, placa…"; search.setAttribute("aria-label", "Buscar conductores");
+    search.type = "search"; search.placeholder = "Buscar cédula, nombre, placa…"; search.setAttribute("aria-label", "Buscar conductores y vehículos");
     imp.type = "button"; fi.type = "file"; fi.accept = ".xlsx,.xlsm,.xls"; fi.hidden = true;
     tools.appendChild(search); tools.appendChild(imp); tools.appendChild(fi); tools.appendChild(el("span", "grow")); tools.appendChild(cnt); root.appendChild(tools);
     search.addEventListener("input", function () { S.cq = search.value; grid.resetPage(); renderCurrent(); });
@@ -742,9 +758,10 @@
     fi.addEventListener("change", function () {
       var f = fi.files[0]; fi.value = ""; if (!f) return;
       f.arrayBuffer().then(function (buf) {
-        var r = window.ExcelImport.parseConductores(window.XLSX, buf), obj = Object.assign({}, conductores()), nuevos = 0, act = 0;
+        var r = window.ExcelImport.parseConductores(window.XLSX, buf), obj = Object.assign({}, conductores()), vh = Object.assign({}, vehiculos()), nuevos = 0, act = 0;
         r.conductores.forEach(function (c) { if (obj[c.cc]) act++; else nuevos++; obj[c.cc] = window.ExcelImport.unirConductor(obj[c.cc], c); });
-        return guardarConductores(obj).then(function () {
+        r.vehiculos.forEach(function (v) { vh[v.placa] = window.ExcelImport.unirConductor(vh[v.placa], v); });
+        return saveListas({ conductores: obj, vehiculos: vh }).then(function () {
           toast(f.name + ": " + nuevos + (nuevos === 1 ? " conductor nuevo" : " conductores nuevos") + " y " + act + " actualizados" + (r.errores ? "; " + r.errores + " filas con error (#REF!) no se leyeron." : "."));
         });
       }).catch(function (e) { toast((e && e.message) || "No se pudo leer el Excel."); });
@@ -756,7 +773,7 @@
       getRows: function () {
         var o = conductores();
         return Object.keys(o).sort(function (a, b) { return String(o[a].nombre || "").localeCompare(String(o[b].nombre || "")); })
-          .filter(function (k) { var c = o[k], q = S.cq.trim().toLowerCase(); return !q || [c.cc, c.nombre, c.placa, c.celular].join(" ").toLowerCase().indexOf(q) > -1; })
+          .filter(function (k) { var c = o[k], q = S.cq.trim().toLowerCase(); return !q || [c.cc, c.nombre, c.celular].join(" ").toLowerCase().indexOf(q) > -1; })
           .map(function (k) { return { id: k, d: o[k] }; });
       },
       onEdit: function (id, key, val) {
@@ -773,7 +790,25 @@
         toast("Conductor eliminado.", "Deshacer", function () { var b = Object.assign({}, conductores()); b[id] = prev; guardarConductores(b); });
       }
     });
-    return { update: function (force) { if (document.activeElement !== search) search.value = S.cq; cnt.textContent = fmtN(Object.keys(conductores()).length) + " conductores"; grid.update(force); } };
+    var hv = el("h2", "sub", "Vehículos"); root.appendChild(hv);
+    var gv = Grid({
+      id: "vehiculos", host: root, pageSize: 100, maxH: "50vh", emptyText: "No hay vehículos que mostrar. Se llenan con el mismo Excel de conductores (columna Placa).",
+      cols: [{ key: "placa", label: "Placa", type: "computed", w: 100, render: function (d, node) { node.textContent = d.placa; } }].concat(
+        VEH_COLS.map(function (c) { return { key: c[0], label: c[1], type: c[2], w: c[2] === "date" ? 140 : 110, cls: c[3] ? function (d) { return vencido(d[c[0]]) ? "bad" : ""; } : null }; })),
+      getRows: function () {
+        var o = vehiculos(), q = S.cq.trim().toLowerCase();
+        return Object.keys(o).sort().filter(function (k) { return !q || (k + " " + (o[k].marca || "")).toLowerCase().indexOf(q) > -1; }).map(function (k) { return { id: k, d: o[k] }; });
+      },
+      onEdit: function (id, key, val) { var obj = Object.assign({}, vehiculos()), v = Object.assign({}, obj[id]); v[key] = val; obj[id] = v; saveListas({ vehiculos: obj }); },
+      onDelete: function (id) {
+        var obj = Object.assign({}, vehiculos()), prev = obj[id]; delete obj[id]; saveListas({ vehiculos: obj });
+        toast("Vehículo eliminado.", "Deshacer", function () { var b = Object.assign({}, vehiculos()); b[id] = prev; saveListas({ vehiculos: b }); });
+      }
+    });
+    return { update: function (force) {
+      if (document.activeElement !== search) search.value = S.cq;
+      cnt.textContent = fmtN(Object.keys(conductores()).length) + " conductores · " + fmtN(Object.keys(vehiculos()).length) + " vehículos"; grid.update(force); gv.update(force);
+    } };
   };
 
   views.estado = function (root) {
@@ -1245,7 +1280,7 @@
     readyTimer = setTimeout(function () { if (!ready) banner("Aún no se alcanzan los datos compartidos. Revise su conexión; el panel seguirá intentando.", "warn"); }, 10000);
     listen("ordenes"); listen("cargues"); listen("descargues");
     db.doc("config/listas").onSnapshot(function (snap) {
-      S.listas = snap.exists ? snap.data() : null; S.loaded.listas = true; S.pend.listas = !!snap.metadata.hasPendingWrites; S.ver++; checkReady(); schedule();
+      S.listas = snap.exists ? snap.data() : null; S.loaded.listas = true; repartirVehiculos(); S.pend.listas = !!snap.metadata.hasPendingWrites; S.ver++; checkReady(); schedule();
     }, function () { setSync("off", "Sin conexión"); });
     setSync("live", "En vivo");
   }

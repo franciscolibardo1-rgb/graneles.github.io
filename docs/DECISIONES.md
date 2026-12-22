@@ -56,4 +56,6 @@ Detalle en `docs/plans/plan-fase2.md`.
 - Participación semanal: porcentaje sobre todo lo cargado en la semana; si una transportadora se pasa de lo que le corresponde, avisar de inmediato (ejemplo: le tocan 105 t y aparecen 140 t). Se compara también lo proyectado para descargar cada día contra lo recibido.
 - Carjex: lo que se ensacó lo define el cliente y lo escribe en un formato personalizado con valor y descripción de cada caso. Las tarifas están vigentes y cambian según la negociación. Los códigos de ítem son referencias del ERP. Se factura el día siguiente a la labor.
 
+**Regla de saldos aplicada en F3 (22/12/2026), por confirmar con el cliente:** si la misma placa sale más de una vez el mismo día con cargas distintas (otro artículo u otro peso), el panel lo marca como **posible saldo** y alguien lo confirma una vez. Si la placa repite la misma salida, artículo y peso, o la misma remesa aparece en dos descargues, lo marca como **duplicado**. La regla se calibró con diciembre: 3 casos de saldo (todos con órdenes SALDOS) y 3 duplicados exactos. No usa el tipo de orden ni el peso mínimo.
+
 **Pendiente:** los porcentajes de una semana real, confirmar la regla de saldos, confirmar el aviso cuando una transportadora queda por debajo de su meta, y un ejemplo del correo de Carjex.

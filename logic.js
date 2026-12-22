@@ -312,9 +312,12 @@
     ["sin-orden", "Descargues sin orden", "bad", "descargue", "descargues"], ["cargue-sin-orden", "Cargues con orden no registrada", "bad", "cargue", "cargues"],
     ["cargue-sin-transp", "Cargues sin transportadora", "bad", "cargue", "cargues"], ["excede", "Descargues de más (exceden su orden)", "warn", "descargue", "descargues"],
     ["orden-sin-carros", "Órdenes sin ningún carro", "warn", "orden", "órdenes"], ["carro-espera", "Carros del reporte esperando orden", "warn", "carro", "carros"],
+    ["duplicado", "Descargues duplicados", "bad", "descargue", "descargues"], ["saldo", "Posibles saldos, confirmar", "warn", "descargue", "descargues"],
     ["cedula", "Cédulas sin conductor", "warn", "cédula", "cédulas"], ["vencido", "Documentos vencidos", "warn", "documento", "documentos"], ["orden-incompleta", "Órdenes incompletas", "info", "orden", "órdenes"]
   ];
   var NIVEL = { bad: 0, warn: 1, info: 2 };
+  function normPlaca(v) { return String(v == null ? "" : v).toUpperCase().replace(/[^A-Z0-9]/g, ""); }
+  function fmtKg(n) { return (Number(n) || 0).toLocaleString("es-CO") + " kg"; }
   function uniq(a) { return a.filter(function (x, i) { return a.indexOf(x) === i; }); }
   function baseMotonave(m) { var t = String(m == null ? "" : m), i = t.indexOf(":"); return up(i > -1 ? t.slice(0, i) : t).trim(); }
 
@@ -331,7 +334,7 @@
     var conocidas = new Set((listas.transportadoras || []).map(up));
     function conocida(t) { return conocidas.has(normTransp(eq, t)); }
     function reporteDe(puerto) { var k = Object.keys(reportes).filter(function (x) { return normPuerto(x) === normPuerto(puerto); })[0]; return k ? reportes[k] : null; }
-    function add(tipo, titulo, motivo, cuantos, ir) { out.push({ tipo: tipo, nivel: PEND_TIPOS.filter(function (t) { return t[0] === tipo; })[0][2], titulo: titulo, motivo: motivo, cuantos: cuantos, ir: ir }); }
+    function add(tipo, titulo, motivo, cuantos, ir, accion) { out.push({ tipo: tipo, nivel: PEND_TIPOS.filter(function (t) { return t[0] === tipo; })[0][2], titulo: titulo, motivo: motivo, cuantos: cuantos, ir: ir, accion: accion }); }
 
     /* órdenes que no han recibido (todos) sus carros */
     est.rows.forEach(function (r) {
@@ -410,19 +413,52 @@
         ") con una orden que no está registrada. Regístrela en Órdenes o corrija el número en Cargues.", g.n, { vista: "cargues", semana: mondayOf(g.desde) });
     });
 
-    /* conductores */
-    var cedulas = new Map(), recientes = new Map(), desde = addDays(hoy, -30);
+    /* conductores y vehículos con descargues en los últimos 30 días */
+    var cedulas = new Map(), cRec = new Map(), pRec = new Map(), desde = addDays(hoy, -30), vehiculos = listas.vehiculos || {};
     descargues.forEach(function (d) {
-      var cc = String(d.cc || "").trim(); if (!cc) return;
-      var f = String(d.fechaDescargue || d.salida || "").slice(0, 10);
-      if (!conductores[cc]) { cedulas.set(cc, (cedulas.get(cc) || 0) + 1); return; }
-      if (f >= desde && f <= hoy) recientes.set(cc, (recientes.get(cc) || 0) + 1);
+      var cc = String(d.cc || "").trim(), pl = normPlaca(d.placa), f = String(d.fechaDescargue || d.salida || "").slice(0, 10), reciente = f >= desde && f <= hoy;
+      if (cc && !conductores[cc]) cedulas.set(cc, (cedulas.get(cc) || 0) + 1);
+      else if (cc && reciente) cRec.set(cc, (cRec.get(cc) || 0) + 1);
+      if (pl && reciente) pRec.set(pl, (pRec.get(pl) || 0) + 1);
     });
     cedulas.forEach(function (n, cc) { add("cedula", "Cédula " + cc, "Está en " + n + (n === 1 ? " descargue" : " descargues") + " y no está en Conductores. Cárguela con un Excel en Conductores.", 1, { vista: "descargues", dq: cc }); });
-    var DOCS = [["soat", "SOAT"], ["tecno", "tecnomecánica"], ["licencia", "licencia"], ["arl", "ARL"]];
-    recientes.forEach(function (n, cc) {
-      var c = conductores[cc], v = DOCS.filter(function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(c[x[0]] || "") && c[x[0]] < hoy; });
-      if (v.length) add("vencido", (c.nombre || "Cédula " + cc) + (c.placa ? " · " + c.placa : ""), "Con " + n + (n === 1 ? " descargue" : " descargues") + " en los últimos 30 días y vencido: " + v.map(function (x) { return x[1] + " (" + ddmmyyyy(c[x[0]]) + ")"; }).join(", ") + ".", v.length, { vista: "conductores", cq: cc });
+    function vencidos(x, docs) { return docs.filter(function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(x[d[0]] || "") && x[d[0]] < hoy; }).map(function (d) { return d[1] + " (" + ddmmyyyy(x[d[0]]) + ")"; }); }
+    function recientes(n) { return "Con " + n + (n === 1 ? " descargue" : " descargues") + " en los últimos 30 días y vencido: "; }
+    cRec.forEach(function (n, cc) {
+      var c = conductores[cc], v = vencidos(c, [["licencia", "licencia"], ["arl", "ARL"]]);
+      if (v.length) add("vencido", c.nombre || "Cédula " + cc, recientes(n) + v.join(", ") + ".", 1, { vista: "conductores", cq: cc });
+    });
+    pRec.forEach(function (n, pl) {
+      var c = vehiculos[pl], v = c ? vencidos(c, [["soat", "SOAT"], ["tecno", "tecnomecánica"]]) : [];
+      if (v.length) add("vencido", "Vehículo " + pl, recientes(n) + v.join(", ") + ".", 1, { vista: "conductores", cq: pl });
+    });
+
+    /* duplicados y saldos: un mismo vehículo que sale más de una vez el mismo día */
+    var porDia = new Map(), saldosOk = new Set(listas.saldosOk || []), conRemesa = new Map(), enDup = new Set();
+    descargues.forEach(function (d) {
+      var pl = normPlaca(d.placa), dia = String(d.salida || "").slice(0, 10), rem = String(d.remesa || "").trim();
+      if (pl && dia) { var k = pl + "|" + dia; if (!porDia.has(k)) porDia.set(k, []); porDia.get(k).push(d); }
+      if (rem && rem !== "-") { if (!conRemesa.has(rem)) conRemesa.set(rem, []); conRemesa.get(rem).push(d); }
+    });
+    function hora(d) { return ddmmyyyy(String(d.salida).slice(0, 10)) + " " + String(d.salida).slice(11, 16); }
+    porDia.forEach(function (g, k) {
+      if (g.length < 2) return;
+      var cargas = new Map();
+      g.forEach(function (d) { var c = [String(d.salida).slice(0, 16), up(d.articulo).trim(), Number(d.peso) || 0].join("|"); if (!cargas.has(c)) cargas.set(c, []); cargas.get(c).push(d); });
+      cargas.forEach(function (v) {
+        if (v.length < 2) return;
+        v.forEach(function (d) { enDup.add(d.id); });
+        add("duplicado", normPlaca(v[0].placa) + " · " + (v[0].articulo || "sin artículo") + " · " + hora(v[0]), "La placa aparece " + v.length + " veces con la misma salida, artículo y peso. Si es un error, borre las filas de más en Descargues.", v.length, { vista: "descargues", dq: normPlaca(v[0].placa) });
+      });
+      if (cargas.size > 1 && !saldosOk.has(k)) {
+        var res = []; cargas.forEach(function (v, c) { res.push((v[0].articulo || "sin artículo") + " " + fmtKg(v[0].peso)); });
+        add("saldo", normPlaca(g[0].placa) + " · salió " + g.length + " veces el " + ddmmyyyy(k.split("|")[1]), "Cargas distintas el mismo día: " + res.join(" + ") + ". Si es un saldo (un vehículo que va por dos productos, o por el mismo con cantidades menores), confírmelo; si no, corrija las filas.", g.length,
+          { vista: "descargues", dq: normPlaca(g[0].placa) }, { texto: "Confirmar saldo", clave: k });
+      }
+    });
+    conRemesa.forEach(function (v, rem) {
+      v = v.filter(function (d) { return !enDup.has(d.id); });
+      if (v.length > 1) add("duplicado", "Remesa " + rem, "La misma remesa está en " + v.length + " descargues (placas " + uniq(v.map(function (d) { return normPlaca(d.placa); })).join(", ") + "). Revise cuál es el correcto y borre el otro.", v.length, { vista: "descargues", dq: rem });
     });
 
     var orden = PEND_TIPOS.map(function (t) { return t[0]; });
@@ -430,7 +466,7 @@
   }
 
   var Logic = {
-    pendientes: pendientes, PEND_TIPOS: PEND_TIPOS, computeRip: computeRip, estadoOrdenes: estadoOrdenes, monthWeeks: monthWeeks, resumenMatriz: resumenMatriz,
+    pendientes: pendientes, PEND_TIPOS: PEND_TIPOS, normPlaca: normPlaca, computeRip: computeRip, estadoOrdenes: estadoOrdenes, monthWeeks: monthWeeks, resumenMatriz: resumenMatriz,
     parseNum: parseNum, parseOrdenOcr: parseOrdenOcr, closest: closest, descarguesPorPasar: descarguesPorPasar, datosCargue: datosCargue, yaEnDescargues: yaEnDescargues, normTransp: function (list, s) { return normTransp(buildEquiv(list), s); }, dayName: dayName, ddmmyyyy: ddmmyyyy, addDays: addDays, mondayOf: mondayOf, isoWeek: isoWeek,
     dateFromIso: dateFromIso, daysInMonth: daysInMonth
   };

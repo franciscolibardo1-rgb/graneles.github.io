@@ -31,7 +31,7 @@ Antes de reemplazar se descarga una copia en Excel de lo que había.
 
 ## Conductores
 
-En **Conductores** se cargan Excel con la columna "C.C conductor" (el de descargues de la semana o el mensual). En **Descargues** se escribe la cédula y el panel trae el nombre y muestra el resto de datos del conductor; los vencimientos pasados salen en rojo.
+En **Conductores** se cargan Excel con la columna "C.C conductor" (el de descargues de la semana o el mensual). Cada fila aporta un conductor (por cédula: nombre, nacimiento, sangre, licencia, ARL, celular) y un vehículo (por placa: SOAT, tecnomecánica, marca, modelo, color). En **Descargues** se escribe la cédula y el nombre sale solo; los datos del conductor salen de la cédula y los del vehículo, de la placa de ese descargue. Los vencimientos que ya pasaron salen en rojo.
 
 Para que cada descargue guarde la cédula, hay que crear una columna una sola vez en Supabase (SQL Editor):
 
