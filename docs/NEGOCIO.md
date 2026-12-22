@@ -122,7 +122,7 @@ Tablero con órdenes registradas, órdenes completas, vehículos programados en 
 
 ### Hojas que el panel no maneja
 
-- **Facturacion Carjex:** cobro del servicio de ensacado de Carjex por mula, con tarifas en J:K (mula completa en big bag, en bultos, media mula, por unidad). Una tabla por producto con fecha, ítem, placa, PTM y valor.
+- **Facturacion Carjex** (en el panel: pantalla Carjex): cobro del servicio de ensacado de Carjex por mula, con tarifas en J:K (mula completa en big bag, en bultos, media mula, por unidad). Una tabla por producto con fecha, ítem, placa, PTM y valor.
 - **Solicitud de Ventas:** solicitud de producto ensacado: referencia de entrada, bultos, kilos (bultos × 40), empaque, bodega de salida y valor Carjex (bultos × tarifa por bulto).
 
 ## Cierre de mes

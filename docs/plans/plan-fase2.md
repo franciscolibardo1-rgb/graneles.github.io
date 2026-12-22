@@ -2,7 +2,7 @@
 
 Fecha: 21/12/2026. Rama: `no-oficial` (modo local, sin Supabase). Nivel **L**: varios frentes, cambios en datos y en interfaz.
 
-Estado (22/12/2026, rama `no-oficial`): **F0, F1, F2 y F3 están hechas.** F4 y F5 siguen en plan. Todo lo hecho se probó con los Excel de diciembre y noviembre y los reportes de RIVERPORT y COMPAS.
+Estado (22/12/2026, rama `no-oficial`): **F0, F1, F2, F3 y F5 están hechas.** F4 sigue en plan y espera los porcentajes. Todo lo hecho se probó con los Excel de diciembre y noviembre y los reportes de RIVERPORT y COMPAS.
 
 ## Resumen
 
@@ -13,7 +13,7 @@ Estado (22/12/2026, rama `no-oficial`): **F0, F1, F2 y F3 están hechas.** F4 y 
 | F2 | Centro de pendientes, con el motivo de cada caso. **Hecha** | M | No |
 | F3 | Vehículo separado del conductor y alerta de duplicados. **Hecha** | M | Solo confirmar la regla de saldos |
 | F4 | Participación semanal por transportadora, con alertas | M | Faltan los porcentajes de una semana real |
-| F5 | Formato de facturación de Carjex | M | Falta un ejemplo del correo actual |
+| F5 | Formato de facturación de Carjex. **Hecha** | M | Falta un ejemplo del correo actual |
 | F6 | Captura de orden nueva | - | Cerrado: no es importante |
 
 Orden propuesto: F0, F1 y F2 primero, porque F2 sirve de base para las alertas de F3 y F4. Luego F3, F5 y F4; F4 espera los porcentajes de una semana real.
@@ -100,6 +100,8 @@ Verificación: las pruebas de navegador que ya existen (órdenes desde imagen, r
 Datos: clave nueva `metas` en Listas. No cambia Supabase.
 
 ## F5. Formato de facturación de Carjex
+
+**Hecho (22/12/2026):** pantalla **Carjex** (última del menú) con las líneas del mes, las tarifas y los productos con su código de ítem, todo editable en la misma pantalla. Al elegir el caso se llena el valor; al escribir la placa se completan producto, PTM y fecha del último descargue de esa placa. **Descargar formato** genera el Excel con el diseño de la hoja Facturacion Carjex (una tabla por producto y GRAN TOTAL con suma). Se guarda en `carjex` dentro de Listas; no cambia Supabase. Cambios respecto a la propuesta: las tarifas no llevan fecha de vigencia (cada línea guarda su valor, así un cambio de tarifa no altera lo ya escrito) y no hay aviso en Pendientes, porque lo que se ensacó lo define el cliente y no todo descargue se factura.
 
 **Pedido:** generar el formato para mandar a facturar a Carjex.
 

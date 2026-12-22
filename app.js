@@ -29,7 +29,8 @@
     ["consulta", "Consulta"],
     ["resumen", "Resumen del mes"],
     ["listas", "Listas"],
-    ["conductores", "Conductores"]
+    ["conductores", "Conductores"],
+    ["carjex", "Carjex"]
   ];
 
   var S = {
@@ -38,7 +39,7 @@
     loaded: { ordenes: false, cargues: false, descargues: false, listas: false },
     pend: {},
     week: Lg.mondayOf(todayIso()),
-    fq: null, dq: { q: "", puerto: "", estado: "", recientes: true }, oq: "", cq: "", pq: "", pt: "", eq: "TODOS",
+    fq: null, dq: { q: "", puerto: "", estado: "", recientes: true }, oq: "", cq: "", pq: "", pt: "", jm: "", eq: "TODOS",
     rs: { y: new Date().getFullYear(), m: new Date().getMonth() + 1, puerto: "", producto: "", transportadora: "" }
   };
   (function initFq() {
@@ -458,6 +459,120 @@
         });
       }
     };
+  };
+
+  /* ---------- Carjex: formato para facturar el ensacado ---------- */
+  /* Tarifas y códigos de ítem de la hoja "Facturacion Carjex" del Excel; se editan en la pantalla y cambian según la negociación. */
+  var CARJEX_BASE = {
+    tarifas: [["Mula empacada en big bag completa", 470400], ["Mula empacada en bultos completa", 918400], ["Mula empacada 1/2 big bag", 248273],
+      ["Mula empacada por unidad en bultos", 1094], ["Mula empacada 1/2 bultos y 1/2 big bags", 620000], ["Mula empacada por unidad en big bag", 11760]]
+      .map(function (t, i) { return { id: "t" + i, caso: t[0], valor: t[1] }; }),
+    items: [["76", "DESTILADO DE MAIZ (DDGS)", "DESTILADO"], ["38", "TORTA DE SOYA AMERICANA", "TORTA"], ["72", "GLUTEN DE MAIZ", "GLUTEN"], ["96", "SALVADO DE ARROZ IMPORTADO", "SALVADO"]]
+      .map(function (t, i) { return { id: "i" + i, codigo: t[0], producto: t[1], palabra: t[2] }; })
+  };
+  function carjex() { var c = LST().carjex || {}; return { tarifas: c.tarifas || CARJEX_BASE.tarifas, items: c.items || CARJEX_BASE.items, lineas: c.lineas || [] }; }
+  function guardarCarjex(p) { return saveListas({ carjex: Object.assign(carjex(), p) }); }
+  function idNuevo() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+  function mesCarjex() { return S.jm || todayIso().slice(0, 7); }
+  /* Al escribir la placa se completan, si están vacíos, fecha, PTM y producto del último descargue de esa placa. */
+  function completarLinea(l) {
+    var pl = Lg.normPlaca(l.placa), ult = null;
+    S.descargues.forEach(function (d) { if (Lg.normPlaca(d.placa) === pl && (!ult || String(d.fechaDescargue) > String(ult.fechaDescargue))) ult = d; });
+    if (!pl || !ult) return l;
+    var art = String(ult.articulo || "").toUpperCase(), it = carjex().items.filter(function (x) { return x.palabra && art.indexOf(String(x.palabra).toUpperCase()) > -1; })[0];
+    if (!l.ptm && ult.ptm) l.ptm = ult.ptm;
+    if (!l.producto && it) { l.producto = it.producto; if (ult.fechaDescargue) l.fecha = ult.fechaDescargue; }
+    return l;
+  }
+  function formatoCarjex() {
+    if (!window.XLSX) { toast("No cargó la librería de Excel. Recargue la página."); return; }
+    var c = carjex(), mes = mesCarjex(), ls = c.lineas.filter(function (l) { return String(l.fecha).slice(0, 7) === mes; });
+    var sin = ls.filter(function (l) { return !c.items.some(function (i) { return i.producto === l.producto; }) || !(Number(l.valor) > 0); }).length;
+    if (!ls.length) { toast("No hay líneas en " + mes + "."); return; }
+    if (sin) { toast("Hay " + sin + (sin === 1 ? " línea" : " líneas") + " sin producto o sin valor. Complétela" + (sin === 1 ? "" : "s") + " antes de descargar."); return; }
+    var aoa = [], merges = [], totales = [];
+    c.items.forEach(function (it) {
+      var mias = ls.filter(function (l) { return l.producto === it.producto; }).sort(function (a, b) { return a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0; });
+      if (!mias.length) return;
+      var ini = aoa.length + 2;
+      aoa.push(["FECHA", "ITEM", "REFERENCIA", "PLACAS ", "PTM ", "VALOR ENSACADA"]);
+      mias.forEach(function (l) { aoa.push([xd(l.fecha), Number(it.codigo) || it.codigo, it.producto, Lg.normPlaca(l.placa), Number(l.ptm) || l.ptm || "", Number(l.valor)]); });
+      var tot = mias.reduce(function (a, l) { return a + Number(l.valor); }, 0); totales.push(tot);
+      merges.push({ s: { r: aoa.length, c: 0 }, e: { r: aoa.length, c: 4 } });
+      aoa.push(["GRAN TOTAL ", "", "", "", "", { t: "n", v: tot, f: "SUM(F" + ini + ":F" + (aoa.length) + ")" }]);
+      aoa.push([]);
+    });
+    aoa.push(["GRAN TOTAL ", "", "", "", "", totales.reduce(function (a, b) { return a + b; }, 0)]); merges.push({ s: { r: aoa.length - 1, c: 0 }, e: { r: aoa.length - 1, c: 4 } });
+    var ws = XLSX.utils.aoa_to_sheet(aoa, { cellDates: true }), book = XLSX.utils.book_new();
+    ws["!merges"] = merges; ws["!cols"] = [12, 8, 30, 10, 9, 16].map(function (w) { return { wch: w }; });
+    Object.keys(ws).forEach(function (k) { var x = ws[k]; if (k[0] !== "!" && x.t === "d") x.z = "d-mmm"; if (k[0] === "F" && x.t === "n") x.z = "#,##0"; });
+    XLSX.utils.book_append_sheet(book, ws, "Facturacion Carjex");
+    descargarXlsx("FACTURACION_CARJEX_" + mes + ".xlsx", XLSX.write(book, { bookType: "xlsx", type: "array" }));
+  }
+  views.carjex = function (root) {
+    root.appendChild(head("Carjex", "Escriba cada mula que se ensacó: producto, placa y el caso. El valor sale de la tarifa y se puede cambiar. La factura se manda al día siguiente de la labor.").el);
+    var tools = el("div", "tools"), mf = el("label", "field", "Mes"), mi = el("input"), add = el("button", "btn primary", "+ Línea"), dl = el("button", "btn", "Descargar formato"), tot = el("span");
+    mi.type = "month"; mf.appendChild(mi); add.type = "button"; dl.type = "button";
+    tools.appendChild(mf); tools.appendChild(add); tools.appendChild(dl); tools.appendChild(el("span", "grow")); tools.appendChild(tot); root.appendChild(tools);
+    mi.addEventListener("change", function () { S.jm = mi.value; renderCurrent(true); });
+    dl.addEventListener("click", formatoCarjex);
+    add.addEventListener("click", function () {
+      if (S.ro) { toast("Está en modo lectura."); return; }
+      var c = carjex(), mes = mesCarjex(), hoy = todayIso();
+      guardarCarjex({ lineas: c.lineas.concat({ id: idNuevo(), fecha: hoy.slice(0, 7) === mes ? hoy : mes + "-01", producto: "", placa: "", ptm: "", caso: "", valor: 0 }) }); toast("Línea nueva.");
+    });
+    function conLinea(id, fn) { var c = carjex(); guardarCarjex({ lineas: c.lineas.map(function (l) { return l.id === id ? fn(Object.assign({}, l)) : l; }) }); }
+    var grid = Grid({
+      id: "carjex", host: root, pageSize: 200, maxH: "50vh", emptyText: "No hay líneas en este mes. Use + Línea.",
+      cols: [
+        { key: "fecha", label: "Fecha", type: "date", w: 140 },
+        { key: "producto", label: "Producto", type: "select", opts: function () { return carjex().items.map(function (i) { return i.producto; }); }, w: 230 },
+        { key: "item", label: "Ítem", type: "computed", w: 60, render: function (d, node) { var i = carjex().items.filter(function (x) { return x.producto === d.producto; })[0]; node.textContent = i ? i.codigo : ""; } },
+        { key: "placa", label: "Placa", type: "text", upper: true, w: 100 },
+        { key: "ptm", label: "PTM", type: "text", w: 90 },
+        { key: "caso", label: "Caso", type: "select", opts: function () { return carjex().tarifas.map(function (t) { return t.caso; }); }, w: 290 },
+        { key: "valor", label: "Valor ensacada", type: "num", w: 130, cls: function (d) { return !(Number(d.valor) > 0) ? "bad" : ""; } }
+      ],
+      getRows: function () {
+        var mes = mesCarjex(); return carjex().lineas.filter(function (l) { return String(l.fecha).slice(0, 7) === mes; })
+          .sort(function (a, b) { return a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0; }).map(function (l) { return { id: l.id, d: l }; });
+      },
+      onEdit: function (id, key, val) {
+        conLinea(id, function (l) {
+          l[key] = val;
+          if (key === "caso") { var t = carjex().tarifas.filter(function (x) { return x.caso === val; })[0]; if (t) l.valor = t.valor; }
+          if (key === "placa") { l = completarLinea(l); if (l.fecha.slice(0, 7) !== mesCarjex()) { S.jm = l.fecha.slice(0, 7); toast("La fecha salió del descargue de esa placa (" + Lg.ddmmyyyy(l.fecha) + "): se muestra ese mes."); } }
+          return l;
+        });
+      },
+      onDelete: function (id) {
+        var c = carjex(), prev = c.lineas.filter(function (l) { return l.id === id; })[0];
+        guardarCarjex({ lineas: c.lineas.filter(function (l) { return l.id !== id; }) });
+        toast("Línea eliminada.", "Deshacer", function () { guardarCarjex({ lineas: carjex().lineas.concat(prev) }); });
+      }
+    });
+    function tablaAjustes(titulo, ayuda, campo, cols, nuevo) {
+      var barra = el("div", "tools"), b = el("button", "btn sm", "+ Agregar"); b.type = "button";
+      root.appendChild(el("h2", "sub", titulo)); barra.appendChild(b); barra.appendChild(el("span", "help", ayuda)); root.appendChild(barra);
+      b.addEventListener("click", function () { var p = {}; p[campo] = carjex()[campo].concat(nuevo()); guardarCarjex(p); });
+      return Grid({
+        id: "carjex-" + campo, host: root, maxH: "40vh", emptyText: "Sin filas.", cols: cols,
+        getRows: function () { return carjex()[campo].map(function (x) { return { id: x.id, d: x }; }); },
+        onEdit: function (id, key, val) { var p = {}; p[campo] = carjex()[campo].map(function (x) { if (x.id !== id) return x; var y = Object.assign({}, x); y[key] = val; return y; }); guardarCarjex(p); },
+        onDelete: function (id) { var p = {}; p[campo] = carjex()[campo].filter(function (x) { return x.id !== id; }); guardarCarjex(p); }
+      });
+    }
+    var gt = tablaAjustes("Tarifas", "Un cambio de tarifa no altera las líneas ya escritas: cada línea guarda su valor.", "tarifas",
+      [{ key: "caso", label: "Caso", type: "text", w: 340 }, { key: "valor", label: "Valor", type: "num", w: 130 }], function () { return { id: idNuevo(), caso: "", valor: 0 }; });
+    var gi = tablaAjustes("Productos y códigos de ítem", "El código es la referencia del ERP. La palabra identifica el artículo en Descargues para completar el producto al escribir la placa.", "items",
+      [{ key: "codigo", label: "Ítem", type: "text", w: 80 }, { key: "producto", label: "Producto (REFERENCIA)", type: "text", w: 280 }, { key: "palabra", label: "Palabra en Descargues", type: "text", upper: true, w: 180 }],
+      function () { return { id: idNuevo(), codigo: "", producto: "", palabra: "" }; });
+    return { update: function (force) {
+      if (document.activeElement !== mi) mi.value = mesCarjex();
+      var mes = mesCarjex(), ls = carjex().lineas.filter(function (l) { return String(l.fecha).slice(0, 7) === mes; });
+      tot.textContent = ls.length + (ls.length === 1 ? " línea" : " líneas") + " · total " + fmtN(ls.reduce(function (a, l) { return a + (Number(l.valor) || 0); }, 0)) + " pesos";
+      grid.update(force); gt.update(force); gi.update(force);
+    } };
   };
 
   views.pendientes = function (root) {
@@ -1246,8 +1361,11 @@
     for (var i = 0; i < n; i++) lrows.push([L.transportadoras[i] || "", L.productos[i] || "", L.puertos[i] || ""]);
     add("LISTAS", lrows, [24, 16, 28]);
     var out = XLSX.write(book, { bookType: "xlsx", type: "array" });
-    var u = URL.createObjectURL(new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })), a = el("a");
-    a.href = u; a.download = "PROGRAMACION_GRANEL_" + todayIso() + ".xlsx"; document.body.appendChild(a); a.click(); a.remove();
+    descargarXlsx("PROGRAMACION_GRANEL_" + todayIso() + ".xlsx", out);
+  }
+  function descargarXlsx(nombre, datos) {
+    var u = URL.createObjectURL(new Blob([datos], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })), a = el("a");
+    a.href = u; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(u); }, 4000); toast("Archivo listo.");
   }
 

@@ -29,6 +29,10 @@ Reemplaza todas las tablas con el Excel nuevo, pero **mantiene las órdenes del 
 (pendientes o en proceso) y que no vienen en el Excel nuevo, junto con sus descargues ya recibidos.
 Antes de reemplazar se descarga una copia en Excel de lo que había.
 
+## Carjex
+
+En **Carjex** se escribe, mes por mes, cada mula que se ensacó: producto, placa y caso. El valor sale de la tarifa del caso y se puede cambiar. Con **Descargar formato** se baja el Excel para mandar a facturar, con una tabla por producto y su gran total. Las tarifas y los códigos de ítem se editan en la misma pantalla.
+
 ## Conductores
 
 En **Conductores** se cargan Excel con la columna "C.C conductor" (el de descargues de la semana o el mensual). Cada fila aporta un conductor (por cédula: nombre, nacimiento, sangre, licencia, ARL, celular) y un vehículo (por placa: SOAT, tecnomecánica, marca, modelo, color). En **Descargues** se escribe la cédula y el nombre sale solo; los datos del conductor salen de la cédula y los del vehículo, de la placa de ese descargue. Los vencimientos que ya pasaron salen en rojo.
