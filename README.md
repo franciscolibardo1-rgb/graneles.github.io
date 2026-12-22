@@ -31,7 +31,7 @@ Antes de reemplazar se descarga una copia en Excel de lo que había.
 
 ## Carjex
 
-En **Carjex** se escribe, mes por mes, cada mula que se ensacó: producto, placa y caso. El valor sale de la tarifa del caso y se puede cambiar. Con **Descargar formato** se baja el Excel para mandar a facturar, con una tabla por producto y su gran total. Las tarifas y los códigos de ítem se editan en la misma pantalla.
+En **Carjex** se escribe, mes por mes, cada mula que se ensacó: producto, placa y caso. El valor sale de la tarifa del caso y se puede cambiar. Con **Copiar para el correo** se copia el formato como tabla (encabezado y total en rosado, bordes negros) para pegarlo en el correo; con **Descargar formato** se baja el Excel. Los dos traen una tabla por producto y su gran total. Las tarifas y los códigos de ítem se editan en la misma pantalla.
 
 ## Conductores
 
